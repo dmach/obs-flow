@@ -78,3 +78,4 @@
 - mandatory merge commits with review results etc + a signature from the build service proving that everything was valid at that time.
 - reconsider the plugin model - what osc has doesn't always break; consider either a monorepo or people could contribute directly to the project
 - use some BDD framework to validate code against specs?
+- define what data in the build service is the source of truth
