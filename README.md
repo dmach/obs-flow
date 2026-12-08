@@ -79,3 +79,5 @@
 - reconsider the plugin model - what osc has doesn't always break; consider either a monorepo or people could contribute directly to the project
 - use some BDD framework to validate code against specs?
 - define what data in the build service is the source of truth
+- in the age of AI, the workflow must support quick release cadence (mainly security fixes can't wait in the queue for hours or days)
+- also due to AI, attacks become more frequent; we should think of having clear plan for a recovery from a security breach and sufficient backups and safeguards.
