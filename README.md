@@ -81,3 +81,5 @@
 - define what data in the build service is the source of truth
 - in the age of AI, the workflow must support quick release cadence (mainly security fixes can't wait in the queue for hours or days)
 - also due to AI, attacks become more frequent; we should think of having clear plan for a recovery from a security breach and sufficient backups and safeguards.
+- gitmodules - sorted? how to solve conflicts? can we add additional metadata? what's the performance impact?
+- we need alternative to package meta (fine-grained settings)
