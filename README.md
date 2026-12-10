@@ -83,3 +83,4 @@
 - also due to AI, attacks become more frequent; we should think of having clear plan for a recovery from a security breach and sufficient backups and safeguards.
 - gitmodules - sorted? how to solve conflicts? can we add additional metadata? what's the performance impact?
 - we need alternative to package meta (fine-grained settings)
+- can the service generate the commit on behalf of a user? how to sign such commits? how to query changes? it might be good if the commit was associated with the user that created the change.
