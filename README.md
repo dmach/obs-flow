@@ -85,3 +85,4 @@
 - we need alternative to package meta (fine-grained settings)
 - can the service generate the commit on behalf of a user? how to sign such commits? how to query changes? it might be good if the commit was associated with the user that created the change.
 - make a decision on configuration format
+- users and groups belong to db, not git (otherwise new forks/branches would contain irrelevant data to the new prouject)
