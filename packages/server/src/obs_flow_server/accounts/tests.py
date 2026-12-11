@@ -1,9 +1,17 @@
+import os
+import runpy
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
+
+from authlib.integrations.django_client import DjangoOAuth2App
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .helpers import generate_secure_token, get_authenticated_user
-from .models import Group, Token, User
+from .models import Group, Token, User, UserGroup
+from .workflows import OIDCLoginRejected, oidc_login
 
 
 class UserModelTests(TestCase):
@@ -329,3 +337,269 @@ class UserPreferencesTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "page_size", "Page size must be between 100 and 1000.")
 
+
+
+def oidc_claims(**overrides):
+    claims = {
+        "sub": "sub-alice",
+        "preferred_username": "alice",
+        "name": "Alice Example",
+        "email": "alice@example.invalid",
+        "groups": ["group1", "group2"],
+    }
+    claims.update(overrides)
+    return claims
+
+
+def group_names(user):
+    return sorted(user_group.group.name for user_group in user.user_groups.all())
+
+
+class OIDCLoginWorkflowTests(TestCase):
+    def test_first_login_creates_external_user(self):
+        user = oidc_login(oidc_claims(), sync_groups=False)
+        self.assertEqual(user.username, "alice")
+        self.assertEqual(user.oidc_sub, "sub-alice")
+        self.assertEqual(user.full_name, "Alice Example")
+        self.assertEqual(user.email, "alice@example.invalid")
+        self.assertFalse(user.is_local_account)
+        self.assertIsNone(user.password)
+
+    def test_later_login_matches_by_sub_and_keeps_username(self):
+        first = oidc_login(oidc_claims(), sync_groups=False)
+        user = oidc_login(oidc_claims(preferred_username="renamed", name="Alice Renamed"), sync_groups=False)
+        self.assertEqual(user.pk, first.pk)
+        self.assertEqual(user.username, "alice")
+        self.assertEqual(user.full_name, "Alice Renamed")
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_first_login_links_external_user_case_insensitively(self):
+        existing = User.objects.create_user(username="Alice", is_local_account=False)
+        user = oidc_login(oidc_claims(), sync_groups=False)
+        self.assertEqual(user.pk, existing.pk)
+        self.assertEqual(user.username, "Alice")
+        self.assertEqual(user.oidc_sub, "sub-alice")
+
+    def test_first_login_rejects_local_account(self):
+        local = User.objects.create_user(username="alice", password="password123", is_local_account=True)
+        with self.assertRaises(OIDCLoginRejected):
+            oidc_login(oidc_claims(), sync_groups=False)
+        local.refresh_from_db()
+        self.assertIsNone(local.oidc_sub)
+
+    def test_first_login_rejects_account_linked_to_another_sub(self):
+        User.objects.create_user(username="alice", is_local_account=False, oidc_sub="sub-other")
+        with self.assertRaises(OIDCLoginRejected):
+            oidc_login(oidc_claims(), sync_groups=False)
+
+    def test_missing_sub_is_rejected(self):
+        with self.assertRaises(OIDCLoginRejected):
+            oidc_login(oidc_claims(sub=""), sync_groups=False)
+
+    def test_missing_username_is_rejected(self):
+        with self.assertRaises(OIDCLoginRejected):
+            oidc_login(oidc_claims(preferred_username=""), sync_groups=False)
+        self.assertFalse(User.objects.exists())
+
+    def test_email_used_by_another_user_is_not_stored(self):
+        User.objects.create_user(username="bob", email="ALICE@example.invalid", is_local_account=False)
+        user = oidc_login(oidc_claims(), sync_groups=False)
+        self.assertIsNone(user.email)
+
+    def test_email_never_matches_users(self):
+        bob = User.objects.create_user(username="bob", email="alice@example.invalid", is_local_account=False)
+        user = oidc_login(oidc_claims(), sync_groups=False)
+        self.assertNotEqual(user.pk, bob.pk)
+        bob.refresh_from_db()
+        self.assertIsNone(bob.oidc_sub)
+
+    def test_groups_ignored_without_sync(self):
+        user = oidc_login(oidc_claims(), sync_groups=False)
+        self.assertEqual(group_names(user), [])
+        self.assertFalse(Group.objects.exists())
+
+    def test_groups_reconciled_with_sync(self):
+        Group.objects.create(name="Group1")
+        stale = Group.objects.create(name="stale")
+        user = oidc_login(oidc_claims(groups=[]), sync_groups=True)
+        UserGroup.objects.create(user=user, group=stale)
+
+        user = oidc_login(oidc_claims(), sync_groups=True)
+
+        self.assertEqual(group_names(user), ["Group1", "group2"])
+        self.assertTrue(Group.objects.filter(name="stale").exists())
+        self.assertEqual(Group.objects.count(), 3)
+
+    def test_missing_groups_claim_with_sync_is_rejected(self):
+        claims = oidc_claims()
+        del claims["groups"]
+        with self.assertRaises(OIDCLoginRejected):
+            oidc_login(claims, sync_groups=True)
+        self.assertFalse(User.objects.exists())
+
+
+OIDC_SETTINGS = {
+    "OIDC_RP_CLIENT_ID": "obs-flow-test",
+    "OIDC_RP_CLIENT_SECRET": "secret",
+    "OIDC_OP_DISCOVERY_URL": "https://idp.example.invalid/.well-known/openid-configuration",
+}
+
+OIDC_DISCOVERY = {
+    "issuer": "https://idp.example.invalid/",
+    "authorization_endpoint": "https://idp.example.invalid/authorize/",
+    "token_endpoint": "https://idp.example.invalid/token/",
+    "userinfo_endpoint": "https://idp.example.invalid/userinfo/",
+    "jwks_uri": "https://idp.example.invalid/jwks/",
+}
+
+
+@override_settings(
+    AUTH_OIDC_ENABLED=True,
+    AUTHENTICATION_BACKENDS=["django.contrib.auth.backends.ModelBackend", "accounts.backends.OIDCBackend"],
+    **OIDC_SETTINGS,
+)
+class OIDCViewsTests(TestCase):
+    """
+    The login flow through Authlib, including its state and nonce checks. Only its calls to the
+    provider are mocked: discovery, code exchange, ID token validation and userinfo.
+    """
+
+    def setUp(self):
+        patcher = patch.object(DjangoOAuth2App, "load_server_metadata", return_value=OIDC_DISCOVERY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def start_login(self, next_url=None):
+        params = {"next": next_url} if next_url else {}
+        response = self.client.get(reverse("oidc_authenticate"), params)
+        return parse_qs(urlparse(response["Location"]).query)["state"][0]
+
+    def finish_login(self, state, claims, id_token_sub=None):
+        id_token_claims = {"sub": claims["sub"] if id_token_sub is None else id_token_sub}
+        with (
+            patch.object(DjangoOAuth2App, "fetch_access_token", return_value={"id_token": "id", "access_token": "access"}),
+            patch.object(DjangoOAuth2App, "parse_id_token", return_value=id_token_claims),
+            patch.object(DjangoOAuth2App, "userinfo", return_value=claims),
+        ):
+            return self.client.get(reverse("oidc_callback"), {"code": "code", "state": state})
+
+    def login(self, claims, **kwargs):
+        return self.finish_login(self.start_login(), claims, **kwargs)
+
+    def logged_in_user_id(self):
+        return self.client.session.get("_auth_user_id")
+
+    def test_authenticate_redirects_to_provider(self):
+        response = self.client.get(reverse("oidc_authenticate"))
+        self.assertEqual(response.status_code, 302)
+        location = urlparse(response["Location"])
+        self.assertEqual(f"{location.scheme}://{location.netloc}{location.path}", OIDC_DISCOVERY["authorization_endpoint"])
+        query = parse_qs(location.query)
+        self.assertEqual(query["client_id"], ["obs-flow-test"])
+        self.assertEqual(query["redirect_uri"], ["http://testserver/oidc/callback/"])
+        self.assertEqual(query["scope"], ["openid email profile"])
+        self.assertIn("nonce", query)
+
+    @override_settings(AUTH_OIDC_ENABLED=False)
+    def test_urls_answer_404_when_disabled(self):
+        self.assertEqual(self.client.get(reverse("oidc_authenticate")).status_code, 404)
+        self.assertEqual(self.client.get(reverse("oidc_callback")).status_code, 404)
+
+    @override_settings(AUTH_LOCAL_ENABLED=False)
+    def test_login_modal_links_to_oidc(self):
+        response = self.client.get(reverse("login"), {"next": "/pull-requests/"})
+        self.assertContains(response, f'href="{reverse("oidc_authenticate")}?next=/pull-requests/"')
+
+    @override_settings(GROUP_SYNC_SOURCE="obs")
+    def test_login_with_obs_group_source(self):
+        response = self.login(oidc_claims())
+        user = User.objects.get(oidc_sub="sub-alice")
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertEqual(self.logged_in_user_id(), str(user.pk))
+        self.assertEqual(group_names(user), [])
+
+    @override_settings(GROUP_SYNC_SOURCE="oidc")
+    def test_login_with_oidc_group_source(self):
+        self.login(oidc_claims())
+        user = User.objects.get(oidc_sub="sub-alice")
+        self.assertEqual(self.logged_in_user_id(), str(user.pk))
+        self.assertEqual(group_names(user), ["group1", "group2"])
+
+    def test_login_returns_to_next(self):
+        state = self.start_login(next_url="/pull-requests/")
+        response = self.finish_login(state, oidc_claims())
+        self.assertRedirects(response, "/pull-requests/", fetch_redirect_response=False)
+
+    def test_login_ignores_next_on_another_host(self):
+        state = self.start_login(next_url="https://elsewhere.example.invalid/")
+        response = self.finish_login(state, oidc_claims())
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+
+    def test_rejected_login_shows_error(self):
+        User.objects.create_user(username="alice", password="password123", is_local_account=True)
+        response = self.login(oidc_claims())
+        self.assertIsNone(self.logged_in_user_id())
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertContains(self.client.get(reverse("home")), "cannot be used through single sign-on")
+
+    def test_inactive_user_is_not_logged_in(self):
+        User.objects.create_user(username="alice", is_local_account=False, oidc_sub="sub-alice", is_active=False)
+        self.login(oidc_claims())
+        self.assertIsNone(self.logged_in_user_id())
+        self.assertContains(self.client.get(reverse("home")), "is disabled")
+
+    def test_userinfo_sub_must_match_id_token(self):
+        self.login(oidc_claims(), id_token_sub="sub-other")
+        self.assertIsNone(self.logged_in_user_id())
+        self.assertFalse(User.objects.exists())
+        self.assertContains(self.client.get(reverse("home")), "Single sign-on failed")
+
+    def test_callback_without_login_state_fails(self):
+        self.finish_login("forged-state", oidc_claims())
+        self.assertIsNone(self.logged_in_user_id())
+        self.assertFalse(User.objects.exists())
+        self.assertContains(self.client.get(reverse("home")), "Single sign-on failed")
+
+    def test_provider_error_fails(self):
+        state = self.start_login()
+        self.client.get(reverse("oidc_callback"), {"error": "access_denied", "state": state})
+        self.assertIsNone(self.logged_in_user_id())
+        self.assertContains(self.client.get(reverse("home")), "Single sign-on failed")
+
+
+SETTINGS_FILE = Path(__file__).resolve().parent.parent / "obs_flow_server" / "settings.py"
+
+
+class AuthSettingsTests(TestCase):
+    """Startup validation in settings.py, evaluated with a controlled environment."""
+
+    def load_settings(self, **env):
+        with patch.dict(os.environ, env, clear=True):
+            return runpy.run_path(str(SETTINGS_FILE))
+
+    def test_defaults(self):
+        settings = self.load_settings()
+        self.assertTrue(settings["AUTH_LOCAL_ENABLED"])
+        self.assertFalse(settings["AUTH_OIDC_ENABLED"])
+        self.assertEqual(settings["GROUP_SYNC_SOURCE"], "obs")
+        self.assertEqual(settings["AUTHENTICATION_BACKENDS"], ["django.contrib.auth.backends.ModelBackend"])
+
+    def test_oidc_enabled(self):
+        settings = self.load_settings(AUTH_OIDC_ENABLED="true", GROUP_SYNC_SOURCE="oidc", **OIDC_SETTINGS)
+        self.assertIn("accounts.backends.OIDCBackend", settings["AUTHENTICATION_BACKENDS"])
+        self.assertEqual(settings["GROUP_SYNC_SOURCE"], "oidc")
+
+    def test_oidc_enabled_requires_provider_settings(self):
+        env = dict(OIDC_SETTINGS)
+        del env["OIDC_RP_CLIENT_SECRET"]
+        del env["OIDC_OP_DISCOVERY_URL"]
+        with self.assertRaisesRegex(ValueError, "OIDC_RP_CLIENT_SECRET, OIDC_OP_DISCOVERY_URL"):
+            self.load_settings(AUTH_OIDC_ENABLED="true", **env)
+
+    def test_oidc_group_source_requires_oidc_login(self):
+        with self.assertRaisesRegex(ValueError, "requires AUTH_OIDC_ENABLED"):
+            self.load_settings(GROUP_SYNC_SOURCE="oidc")
+
+    def test_invalid_group_source(self):
+        with self.assertRaisesRegex(ValueError, "must be 'obs' or 'oidc'"):
+            self.load_settings(GROUP_SYNC_SOURCE="ldap")

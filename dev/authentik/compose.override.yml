@@ -1,0 +1,19 @@
+# Adjustments to authentik's upstream compose.yml (downloaded next to this file, not tracked),
+# for rootless Podman on Tumbleweed. See docs/development-environment-tumbleweed.md.
+# Compose merges bind mounts by container path, so each entry below replaces the upstream one.
+# `:z` relabels the host directory for SELinux with a label shared by all containers; `:Z`
+# (private) breaks `data` and `custom-templates`, which both server and worker mount.
+# Both are no-ops where SELinux is disabled.
+services:
+  server:
+    volumes:
+      - ./data:/data:z
+      - ./custom-templates:/templates:z
+  worker:
+    volumes:
+      # Rootless Podman has no /var/run/docker.sock; its user socket stands in for it.
+      - ${XDG_RUNTIME_DIR}/podman/podman.sock:/var/run/docker.sock
+      - ./data:/data:z
+      - ./certs:/certs:z
+      - ./custom-templates:/templates:z
+      - ./blueprints:/blueprints/custom:z

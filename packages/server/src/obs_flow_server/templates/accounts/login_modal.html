@@ -20,7 +20,7 @@
 
                 <div class="tab-content">
                     <p>Log in using your organization's Single Sign-On provider.</p>
-                    <a href="#" role="button" data-variant="primary">Login with SSO</a>
+                    <a href="{% url 'oidc_authenticate' %}{% if next %}?next={{ next|urlencode }}{% endif %}" role="button" data-variant="primary">Login with SSO</a>
                 </div>
 
                 <div class="tab-content">
@@ -29,7 +29,7 @@
             </div>
         {% elif auth_oidc_enabled %}
             <p>Log in using your organization's Single Sign-On provider.</p>
-            <a href="#" role="button" data-variant="primary">Login with SSO</a>
+            <a href="{% url 'oidc_authenticate' %}{% if next %}?next={{ next|urlencode }}{% endif %}" role="button" data-variant="primary">Login with SSO</a>
         {% else %}
             {% include "accounts/partials/local_login_form.html" %}
         {% endif %}
