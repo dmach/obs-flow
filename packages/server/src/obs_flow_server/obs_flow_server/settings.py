@@ -138,16 +138,40 @@ GITEA_TOKEN = os.environ.get("GITEA_TOKEN")
 AUTH_LOCAL_ENABLED = os.environ.get("AUTH_LOCAL_ENABLED", "True").lower() == "true"
 AUTH_OIDC_ENABLED = os.environ.get("AUTH_OIDC_ENABLED", "False").lower() == "true"
 
-AUTH_OIDC_ENABLED = True
-
 if not (AUTH_LOCAL_ENABLED or AUTH_OIDC_ENABLED):
     raise ValueError("At least one authentication method must be enabled.")
+
+# The single source of group membership: "obs" (synchronized from OBS; OIDC logins ignore the
+# groups claim) or "oidc" (the groups claim replaces the user's memberships on each OIDC login).
+# Never both. Changing it does not migrate existing memberships.
+GROUP_SYNC_SOURCE = os.environ.get("GROUP_SYNC_SOURCE", "obs").lower()
+if GROUP_SYNC_SOURCE not in ("obs", "oidc"):
+    raise ValueError(f"GROUP_SYNC_SOURCE must be 'obs' or 'oidc', not {GROUP_SYNC_SOURCE!r}.")
+if GROUP_SYNC_SOURCE == "oidc" and not AUTH_OIDC_ENABLED:
+    raise ValueError("GROUP_SYNC_SOURCE=oidc requires AUTH_OIDC_ENABLED.")
 
 AUTHENTICATION_BACKENDS = []
 if AUTH_LOCAL_ENABLED:
     AUTHENTICATION_BACKENDS.append("django.contrib.auth.backends.ModelBackend")
+if AUTH_OIDC_ENABLED:
+    AUTHENTICATION_BACKENDS.append("accounts.backends.OIDCBackend")
 
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "home"
+
+# OIDC provider, required when AUTH_OIDC_ENABLED. Its endpoints and signing keys are read from
+# its discovery document, OIDC_OP_DISCOVERY_URL (".../.well-known/openid-configuration").
+OIDC_RP_CLIENT_ID = os.environ.get("OIDC_RP_CLIENT_ID")
+OIDC_RP_CLIENT_SECRET = os.environ.get("OIDC_RP_CLIENT_SECRET")
+OIDC_OP_DISCOVERY_URL = os.environ.get("OIDC_OP_DISCOVERY_URL")
+
+if AUTH_OIDC_ENABLED:
+    _oidc_missing = [
+        name
+        for name in ("OIDC_RP_CLIENT_ID", "OIDC_RP_CLIENT_SECRET", "OIDC_OP_DISCOVERY_URL")
+        if not globals()[name]
+    ]
+    if _oidc_missing:
+        raise ValueError(f"AUTH_OIDC_ENABLED requires: {', '.join(_oidc_missing)}.")
 
 REVIEW_DEBOUNCE_MINUTES = int(os.environ.get("REVIEW_DEBOUNCE_MINUTES", "15"))

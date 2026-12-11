@@ -17,6 +17,7 @@ Including another URLconf
 
 from django.urls import include, path
 
+import accounts.views as accounts_views
 import core.views as core_views
 import pull_requests.views as pr_views
 import staging.views as staging_views
@@ -24,6 +25,8 @@ import staging.views as staging_views
 urlpatterns = [
     path("", core_views.home, name="home"),
     path("accounts/", include("accounts.urls")),
+    path("oidc/authenticate/", accounts_views.oidc_authenticate, name="oidc_authenticate"),
+    path("oidc/callback/", accounts_views.oidc_callback, name="oidc_callback"),
     path("bookmarks/", include("bookmarks.urls")),
     path("git-mappings/", core_views.git_mapping_list, name="git_mapping_list"),
     path("pull-requests/", pr_views.pr_list, name="pr_list"),
