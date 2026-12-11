@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Pre-receive hook implemented with subprocess shell calls to git log."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+# Default patterns blocking forbidden files or directories.
+# Used as fallback when the system configuration file is absent or empty.
+DEFAULT_BLOCK_PATTERNS = [
+    r"(^|/)\.osc(/|$)",
+    r"\.(?:obsinfo|obscpio)$",
+]
+
+# Canonical path to the configuration file defining blocked patterns.
+# Can be overridden via OBS_FLOW_GITHOOKS_PATTERNS for testing or custom setups.
+CONFIG_FILE_PATH = Path(
+    os.environ.get(
+        "OBS_FLOW_GITHOOKS_PATTERNS",
+        "/etc/obs-flow/githooks/pre-receive.patterns",
+    )
+)
+
+ZERO_COMMIT = "0000000000000000000000000000000000000000"
+
+
+def load_block_patterns(
+    config_path: Path | str | None = None,
+) -> list[str]:
+    """Read forbidden regex patterns from configuration file or defaults.
+
+    Parses the configuration file line by line, skipping empty lines and
+    comment lines starting with '#'. If the file does not exist or has
+    no valid patterns, falls back to DEFAULT_BLOCK_PATTERNS.
+    """
+    target_path = (
+        Path(config_path) if config_path is not None else CONFIG_FILE_PATH
+    )
+    if not target_path.is_file():
+        return list(DEFAULT_BLOCK_PATTERNS)
+
+    patterns: list[str] = []
+    try:
+        with open(target_path, "r", encoding="utf-8") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                patterns.append(stripped)
+    except OSError as err:
+        print(
+            f"[HOOK WARNING] Could not read {target_path}: {err}, "
+            "falling back to default block patterns.",
+            file=sys.stderr,
+        )
+
+    return patterns if patterns else list(DEFAULT_BLOCK_PATTERNS)
+
+
+# Active block patterns loaded from config file with fallback to defaults
+BLOCK_PATTERNS = load_block_patterns()
+
+
+def load_allow_files_commit(rev: str) -> list[str]:
+    """Read allowlist patterns from _allow_files_commit in the commit tree.
+
+    Parses the file line by line, ignoring blank lines and comments.
+    """
+    cmd = ["git", "show", f"{rev}:_allow_files_commit"]
+    try:
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=True,
+        )
+        patterns: list[str] = []
+        for line in res.stdout.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            patterns.append(line)
+        return patterns
+    except subprocess.CalledProcessError:
+        return []
+
+
+def is_file_allowed(file_path: str, allow_patterns: list[str]) -> bool:
+    """Check if the full relative path matches an exception in allowlist."""
+    for pattern in allow_patterns:
+        if pattern == file_path:
+            return True
+        try:
+            if re.search(pattern, file_path):
+                return True
+        except re.error:
+            pass
+    return False
+
+
+def get_changed_files(oldrev: str, newrev: str) -> list[str]:
+    """Retrieve all changed or added files within the pushed commit range."""
+    if newrev == ZERO_COMMIT:
+        return []  # Branch deleted
+
+    if oldrev == ZERO_COMMIT:
+        # New branch: Compare against all other existing branches
+        cmd = [
+            "git",
+            "log",
+            newrev,
+            "--name-only",
+            "--pretty=format:",
+            "--not",
+            "--all",
+            "--not",
+            newrev,
+        ]
+    else:
+        # Existing branch: Normal diff range
+        cmd = [
+            "git",
+            "log",
+            f"{oldrev}..{newrev}",
+            "--name-only",
+            "--pretty=format:",
+        ]
+
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=True,
+        )
+        # Filter out empty lines and remove duplicates using a set
+        files = {
+            line.strip()
+            for line in result.stdout.splitlines()
+            if line.strip()
+        }
+        return list(files)
+    except subprocess.CalledProcessError:
+        return []
+
+
+def main() -> None:
+    """Read pushed refs from stdin and reject forbidden file patterns."""
+    exit_code = 0
+    compiled_patterns = [re.compile(p) for p in BLOCK_PATTERNS]
+
+    # Git passes old ref, new ref, and branch name via standard input
+    for line in sys.stdin:
+        parts = line.strip().split()
+        if len(parts) < 3:
+            continue
+        oldrev, newrev, _refname = parts[0], parts[1], parts[2]
+
+        changed_files = get_changed_files(oldrev, newrev)
+        allow_patterns = (
+            load_allow_files_commit(newrev)
+            if newrev != ZERO_COMMIT
+            else []
+        )
+
+        for file_path in changed_files:
+            # Exceptions from _allow_files_commit are checked first
+            if is_file_allowed(file_path, allow_patterns):
+                continue
+
+            for pattern in compiled_patterns:
+                if pattern.search(file_path):
+                    # Print to stderr for immediate developer feedback
+                    print(
+                        f"[PUSH REJECTED] The file '{file_path}' matches "
+                        f"blocked pattern: {pattern.pattern}",
+                        file=sys.stderr,
+                    )
+                    exit_code = 1
+
+    sys.exit(exit_code)
+
+
+if __name__ == "__main__":
+    main()

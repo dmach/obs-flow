@@ -24,4 +24,5 @@ pythonpath = [
     "packages/client/src",
     "packages/common/src",
     "packages/server/src",
+    "packages/githooks/src",
 ]

@@ -1,0 +1,8 @@
+# Blocked path and file patterns for obs-flow pre-receive git hook.
+# Each non-empty line (not starting with '#') is compiled as a regex.
+
+# Reject .osc directories anywhere in path
+(^|/)\.osc(/|$)
+
+# Reject raw OBS archive metadata files
+\.(?:obsinfo|obscpio)$

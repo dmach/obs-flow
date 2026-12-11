@@ -1,0 +1,120 @@
+info:
+  summary: Create a devel/ci VM for obs-flow/githooks
+  description: |+
+               # OBS Flow Git Hooks CI / Test Environment
+               #
+               # All 'make test_*' targets (test_unit, test_fast, test_stress)
+               # are intended to run inside this VM where isolated git
+               # server repos and test dependencies (GitPython) are configured.
+               #
+               # Execute tests inside the VM from host:
+               #   kanku ssh -u kanku -e 'make -C /tmp/kanku test_unit'
+               #   kanku ssh -u kanku -e 'make -C /tmp/kanku test_fast'
+               #   kanku ssh -u kanku -e 'make -C /tmp/kanku test_stress'
+               #   kanku ssh -u kanku -e 'make -C /tmp/kanku test_full'
+               #
+               # Or connect interactively:
+               #   kanku ssh -u kanku
+               #   cd /tmp/kanku && make test_fast
+domain_name: oflow-githooks
+default_job: tasks
+login_user: root
+login_pass: kankudai
+
+jobs:
+ tasks:
+  -
+    use_module: Kanku::Handler::OBSCheck
+    description: Check JeOS base image availability on OBS
+    options:
+      obsurl: https://api.opensuse.org/public
+      project: devel:kanku:images
+      package: openSUSE-Tumbleweed-JeOS:ext4
+      repository: images_tumbleweed
+  -
+    use_module: Kanku::Handler::ImageDownload
+    description: Download base JeOS image
+  -
+    use_module: Kanku::Handler::CreateDomain
+    description: Create VM domain with 9p shared folder
+    options:
+      memory: 2G
+      vcpu: 2
+      use_9p: 1
+  -
+    use_module: Kanku::Handler::PrepareSSH
+    description: Prepare SSH authentication keys
+  -
+    use_module: Kanku::Handler::CopyProfile
+    description: Copy user shell profile
+  -
+    use_module: Kanku::Handler::ExecuteCommandViaSSH
+    description: Install dependencies and configure Git server environment
+    options:
+      commands:
+        - zypper ref -s
+        - zypper -n dup
+        - zypper -n install make git-core git-lfs vim python3
+        # Python GitPython module required for functional integration tests
+        - zypper -n install python313-GitPython
+        - git -C /etc/ init
+        - git -C /etc/ add .
+        - git -C /etc/ commit -m "initial commit"
+        - |
+          set -e
+          set -x
+          BASEDIR=/tmp/kanku
+          source $BASEDIR/tests/base.conf
+
+          rm -rf "$GIT_REPO_BASE_PATH"
+          mkdir -p "$GIT_REPO_BASE_PATH"
+
+          chown -R $GIT_BASE_REPO_USER:$GIT_BASE_REPO_GROUP $GIT_REPO_BASE_PATH
+
+          # Setup system configuration directory and link pattern file
+          CONFDIR=/etc/obs-flow/githooks
+          mkdir -p "$CONFDIR"
+          ln -sf "$BASEDIR/pre-receive.patterns" \
+            "$CONFDIR/pre-receive.patterns"
+
+          git config --system core.hooksPath /tmp/kanku/src/
+          git config --system init.defaultBranch $GIT_DEFAULT_BRANCH
+
+          exit 0
+  -
+    use_module: Kanku::Handler::ExecuteCommandViaSSH
+    description: Run test_full test suite and record logs
+    options:
+      username: kanku
+      commands:
+        - test -d /tmp/kanku/.logs || mkdir /tmp/kanku/.logs
+        - make -C /tmp/kanku/ test_full > /tmp/kanku/.logs/make-test_full.log
+
+job_groups:
+  all:
+    - tasks
+
+notifiers:
+  tasks:
+    -
+      use_module: Kanku::Notifier::Console
+      options:
+        template: |+
+          [% USE Filter::ANSIColor 'color' %]
+          ****
+          **** obs-flow githooks VM is ready!
+          **** IP: [% context.ipaddress | color 'green' %]
+          ****
+          **** All 'make test_*' targets are intended to run inside this VM.
+          ****
+          **** Run tests from host:
+          ****   kanku ssh -u kanku -e 'make -C /tmp/kanku test_unit'
+          ****   kanku ssh -u kanku -e 'make -C /tmp/kanku test_fast'
+          ****   kanku ssh -u kanku -e 'make -C /tmp/kanku test_stress'
+          ****   kanku ssh -u kanku -e 'make -C /tmp/kanku test_full'
+          ****
+          **** Or interactive mode:
+          ****   kanku ssh -u kanku
+          ****   cd /tmp/kanku && make test_fast
+          ****
+      states: succeed
