@@ -1,9 +1,16 @@
+import tempfile
+from io import StringIO
+from pathlib import Path
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .helpers import generate_secure_token, get_authenticated_user
-from .models import Group, Token, User
+from .models import Group, Token, User, UserGroup
+from .workflows import ObsGroupsError, sync_obs_groups
 
 
 class UserModelTests(TestCase):
@@ -338,3 +345,201 @@ class UserPreferencesTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "page_size", "Page size must be between 100 and 1000.")
 
+
+
+def obs_group_xml(title, members=(), email=None, maintainers=()):
+    lines = ["<group>", f"  <title>{title}</title>"]
+    if email is not None:
+        lines.append(f"  <email>{email}</email>")
+    lines += [f'  <maintainer userid="{login}"/>' for login in maintainers]
+    lines.append("  <person>")
+    lines += [f'    <person userid="{login}"/>' for login in members]
+    lines += ["  </person>", "</group>"]
+    return "\n".join(lines)
+
+
+class SyncObsGroupsTests(TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def write_download(self, groups, announced=None, fmt="1"):
+        """groups: {title: xml}. Writes MANIFEST, groups.xml and one file per group."""
+        count = len(groups) if announced is None else announced
+        (self.dir / "MANIFEST").write_text(
+            f"format={fmt}\nsource=osc\napiurl=https://api.example.com\n"
+            f"fetched_at=2026-12-14T00:00:00Z\ngroups={count}\n"
+        )
+        entries = "".join(f'<entry name="{title}"/>' for title in groups)
+        (self.dir / "groups.xml").write_text(f'<directory count="{count}">{entries}</directory>')
+        for title, xml in groups.items():
+            (self.dir / f"group-{title}.xml").write_text(xml)
+
+    def members(self, name):
+        return set(UserGroup.objects.filter(group__name=name).values_list("user__username", flat=True))
+
+    def test_creates_groups_users_and_members(self):
+        self.write_download({
+            "team-a": obs_group_xml("team-a", ["alice", "Bob"], email="a@example.com"),
+            "team-b": obs_group_xml("team-b", ["alice"]),
+        })
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertEqual(result.synced, ["team-a", "team-b"])
+        self.assertEqual(result.failed, {})
+        self.assertEqual(self.members("team-a"), {"alice", "Bob"})
+        self.assertEqual(self.members("team-b"), {"alice"})
+        self.assertEqual(Group.objects.get(name="team-a").email, "a@example.com")
+        bob = User.objects.get(username="Bob")
+        self.assertFalse(bob.is_local_account)
+        self.assertIsNone(bob.password)
+
+    def test_missing_or_empty_email_is_null(self):
+        self.write_download({
+            "no-email": obs_group_xml("no-email"),
+            "empty-email": obs_group_xml("empty-email", email=""),
+        })
+
+        sync_obs_groups(self.dir)
+
+        self.assertIsNone(Group.objects.get(name="no-email").email)
+        self.assertIsNone(Group.objects.get(name="empty-email").email)
+
+    def test_groups_may_share_email(self):
+        self.write_download({
+            "team-a": obs_group_xml("team-a", email="team@example.com"),
+            "team-b": obs_group_xml("team-b", email="team@example.com"),
+        })
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertEqual(result.failed, {})
+        self.assertEqual(Group.objects.filter(email="team@example.com").count(), 2)
+
+    def test_second_run_changes_nothing(self):
+        self.write_download({"team-a": obs_group_xml("team-a", ["alice", "bob"])})
+        sync_obs_groups(self.dir)
+        memberships = set(UserGroup.objects.values_list("id", flat=True))
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertEqual(result.failed, {})
+        self.assertEqual(result.disabled, [])
+        self.assertEqual(set(UserGroup.objects.values_list("id", flat=True)), memberships)
+        self.assertEqual(User.objects.count(), 2)
+
+    def test_members_added_and_removed(self):
+        self.write_download({"team-a": obs_group_xml("team-a", ["alice", "bob"])})
+        sync_obs_groups(self.dir)
+        self.write_download({"team-a": obs_group_xml("team-a", ["bob", "carol"])})
+
+        sync_obs_groups(self.dir)
+
+        self.assertEqual(self.members("team-a"), {"bob", "carol"})
+        self.assertTrue(User.objects.filter(username="alice").exists())
+
+    def test_users_matched_case_insensitively(self):
+        User.objects.create_user(username="Alice", is_local_account=False)
+        Group.objects.create(name="Team-A")
+        self.write_download({"team-a": obs_group_xml("team-a", ["alice"])})
+
+        sync_obs_groups(self.dir)
+
+        self.assertEqual(User.objects.count(), 1)
+        self.assertEqual(Group.objects.count(), 1)
+        self.assertEqual(self.members("team-a"), {"Alice"})
+
+    def test_maintainers_are_ignored(self):
+        self.write_download({"team-a": obs_group_xml("team-a", ["alice"], maintainers=["boss"])})
+
+        sync_obs_groups(self.dir)
+
+        self.assertEqual(self.members("team-a"), {"alice"})
+        self.assertFalse(User.objects.filter(username="boss").exists())
+
+    def test_absent_group_disabled_and_reenabled(self):
+        Group.objects.create(name="gone")
+        self.write_download({"team-a": obs_group_xml("team-a")})
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertEqual(result.disabled, ["gone"])
+        self.assertFalse(Group.objects.get(name="gone").is_active)
+
+        self.write_download({"team-a": obs_group_xml("team-a"), "gone": obs_group_xml("gone")})
+        sync_obs_groups(self.dir)
+
+        self.assertTrue(Group.objects.get(name="gone").is_active)
+
+    def test_inconsistent_download_disables_nothing(self):
+        Group.objects.create(name="gone")
+        self.write_download({"team-a": obs_group_xml("team-a")}, announced=2)
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertIsNotNone(result.disabling_skipped)
+        self.assertTrue(Group.objects.get(name="gone").is_active)
+        self.assertEqual(result.synced, ["team-a"])
+
+    def test_empty_download_disables_nothing(self):
+        Group.objects.create(name="gone")
+        self.write_download({})
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertIsNotNone(result.disabling_skipped)
+        self.assertTrue(Group.objects.get(name="gone").is_active)
+
+    def test_failed_group_does_not_stop_the_others(self):
+        self.write_download({
+            "broken": "<group><title>broken",
+            "renamed": obs_group_xml("other"),
+            "team-a": obs_group_xml("team-a", ["alice"]),
+        })
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertEqual(result.synced, ["team-a"])
+        self.assertEqual(set(result.failed), {"broken", "renamed"})
+        self.assertEqual(self.members("team-a"), {"alice"})
+        self.assertFalse(Group.objects.filter(name__in=["broken", "other"]).exists())
+
+    def test_unsafe_title_is_rejected(self):
+        self.write_download({"team-a": obs_group_xml("team-a")})
+        (self.dir / "groups.xml").write_text(
+            '<directory count="2"><entry name="team-a"/><entry name="../x"/></directory>'
+        )
+
+        result = sync_obs_groups(self.dir)
+
+        self.assertIn("../x", result.failed)
+
+    def test_unknown_format_rejected(self):
+        self.write_download({"team-a": obs_group_xml("team-a")}, fmt="2")
+
+        with self.assertRaises(ObsGroupsError):
+            sync_obs_groups(self.dir)
+        self.assertFalse(Group.objects.exists())
+
+    def test_missing_manifest_rejected(self):
+        with self.assertRaises(ObsGroupsError):
+            sync_obs_groups(self.dir)
+
+    def test_command_succeeds(self):
+        self.write_download({"team-a": obs_group_xml("team-a", ["alice"])})
+        out = StringIO()
+
+        call_command("sync_obs_groups", str(self.dir), stdout=out, stderr=StringIO())
+
+        self.assertIn("Synced 1 group(s), 0 failed, 0 disabled.", out.getvalue())
+
+    def test_command_fails_when_a_group_fails(self):
+        self.write_download({"broken": "<group>", "team-a": obs_group_xml("team-a")})
+        err = StringIO()
+
+        with self.assertRaises(CommandError):
+            call_command("sync_obs_groups", str(self.dir), stdout=StringIO(), stderr=err)
+        self.assertIn("Group broken not synced", err.getvalue())
+        self.assertTrue(Group.objects.filter(name="team-a").exists())
