@@ -1,14 +1,26 @@
+import logging
+
 from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import authenticate, login
 from django.contrib.auth.views import LoginView, LogoutView
 from django.views.generic import TemplateView
 from django.contrib.auth.forms import AuthenticationForm
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect
-from django.views.decorators.http import require_http_methods
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_GET, require_http_methods
 from accounts.models import Token, UserPreferences
 from accounts.helpers import generate_secure_token
 from accounts.forms import PreferencesForm
+from accounts.oidc import OIDC_CLIENT_ERRORS, oidc_client
+
+logger = logging.getLogger(__name__)
+
+OIDC_NEXT_SESSION_KEY = "oidc_login_next"
+OIDC_FAILED_MESSAGE = "Single sign-on failed. Try again, or contact an administrator if it keeps failing."
 
 
 class LoginModalView(LoginView):
@@ -45,6 +57,59 @@ class CustomLogoutView(LogoutView):
             response["HX-Redirect"] = redirect_url
             return response
         return super().post(request, *args, **kwargs)
+
+
+def require_oidc_enabled():
+    """The OIDC urls are always routed; they answer 404 while OIDC login is disabled."""
+    if not settings.AUTH_OIDC_ENABLED:
+        raise Http404
+
+
+@require_GET
+def oidc_authenticate(request):
+    """Redirects to the provider's login page; the provider sends the user back to `oidc_callback`."""
+    require_oidc_enabled()
+    next_url = request.GET.get("next", "")
+    if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        request.session[OIDC_NEXT_SESSION_KEY] = next_url
+    else:
+        request.session.pop(OIDC_NEXT_SESSION_KEY, None)
+    try:
+        return oidc_client().authorize_redirect(request, request.build_absolute_uri(reverse("oidc_callback")))
+    except OIDC_CLIENT_ERRORS as error:
+        logger.warning("OIDC login could not start: %s", error)
+        messages.error(request, OIDC_FAILED_MESSAGE)
+        return redirect("home")
+
+
+@require_GET
+def oidc_callback(request):
+    """
+    Completes an OIDC login: exchanges the code, validates the ID token, fetches the userinfo
+    claims and logs in the user that `OIDCBackend` returns for them.
+    """
+    require_oidc_enabled()
+    client = oidc_client()
+    try:
+        token = client.authorize_access_token(request)
+        claims = dict(client.userinfo(token=token))
+    except OIDC_CLIENT_ERRORS as error:
+        logger.warning("OIDC login failed: %s", error)
+        messages.error(request, OIDC_FAILED_MESSAGE)
+        return redirect("home")
+
+    id_token_claims = token.get("userinfo") or {}
+    if not claims.get("sub") or claims.get("sub") != id_token_claims.get("sub"):
+        logger.warning("OIDC login failed: the userinfo sub does not match the ID token sub")
+        messages.error(request, OIDC_FAILED_MESSAGE)
+        return redirect("home")
+
+    next_url = request.session.pop(OIDC_NEXT_SESSION_KEY, None)
+    user = authenticate(request, oidc_claims=claims)
+    if user is None:
+        return redirect("home")
+    login(request, user)
+    return redirect(next_url or settings.LOGIN_REDIRECT_URL)
 
 
 @login_required

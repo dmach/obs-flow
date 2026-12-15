@@ -18,6 +18,10 @@ reset-db: ## Reset the database and recreate migrations
 run: ## Run the django-bolt server in development mode
 	uv run --package obs-flow-server python packages/server/src/obs_flow_server/manage.py runbolt --dev
 
+.PHONY: check-oidc
+check-oidc: ## Check an OIDC login end to end (options in ARGS, see docs/)
+	uv run python scripts/check_oidc_login.py $(ARGS)
+
 .PHONY: dbshell
 dbshell: ## Open a database shell
 	uv run --package obs-flow-server python packages/server/src/obs_flow_server/manage.py dbshell

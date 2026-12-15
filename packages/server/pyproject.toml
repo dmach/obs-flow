@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "django>=5.2",
     "django-bolt>=0.10.0",
+    "authlib>=1.9.11",
     "obs-flow-common",
     # required by gitea sync command
     "requests>=2.34.2",

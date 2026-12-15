@@ -1,0 +1,8 @@
+# Downloaded from upstream, see docs/development-environment-tumbleweed.md
+compose.yml
+# Local secrets
+.env
+# Runtime data of the containers
+data/
+certs/
+custom-templates/
