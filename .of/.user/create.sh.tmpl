@@ -1,0 +1,33 @@
+set -euo pipefail
+
+password="$(head -n 1 __workdir/password.txt | tr -d '\r\n')"
+token_val="$(head -n 1 __workdir/token.txt | tr -d '\r\n')"
+
+USER_NAME="__username" \
+USER_EMAIL="__email" \
+USER_PASSWORD="$password" \
+USER_TOKEN="$token_val" \
+__workdir/../manage shell -c "
+import hashlib
+import os
+from accounts.models import User, Token
+
+username = os.environ['USER_NAME']
+email = os.environ['USER_EMAIL']
+pwd = os.environ['USER_PASSWORD']
+token_val = os.environ['USER_TOKEN']
+
+user, created = User.objects.get_or_create(
+    username=username,
+    defaults={'email': email, 'is_local_account': True}
+)
+user.is_local_account = True
+user.set_password(pwd)
+user.is_active = True
+user.save()
+
+token_hash = hashlib.sha256(token_val.encode('utf-8')).hexdigest()
+Token.objects.filter(token_hash=token_hash).delete()
+Token.objects.create(user=user, last_eight=token_val[-8:], token_hash=token_hash, description='default')
+print(f'User {username} initialized with password and token from credentials files')
+"

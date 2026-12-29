@@ -1,0 +1,9 @@
+set -e
+set -a
+[ ! -f __workdir/conf.env ] || source __workdir/conf.env
+set +a
+
+mkdir -p __workdir/dt
+__workdir/manage authorized_keys --manage-path __workdir/manage > __workdir/dt/authorized_keys
+chmod 0600 __workdir/dt/authorized_keys
+echo "Dumped authorized keys to __workdir/dt/authorized_keys ($(wc -l < __workdir/dt/authorized_keys) keys)"

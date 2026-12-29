@@ -216,3 +216,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# OBS Flow local workbench instances
+/.of/instances/*
+/.of/i/*
+!/.of/instances/.gitkeep
+# Un-ignore test helper directory matched by generic 'lib/' rule earlier
+!/.of/t/lib/
+

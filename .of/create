@@ -1,0 +1,263 @@
+#!/bin/bash
+# .of/create - Zero-sudo unprivileged developer workbench and testbed orchestrator
+set -euo pipefail
+
+thisdir="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P)"
+repo_root="$(cd "$thisdir/.." >/dev/null 2>&1 && pwd -P)"
+
+usage() {
+    cat <<'EOF'
+Usage: .of/create [id] [target]
+
+Create or reset an isolated, unprivileged OBS Flow instance.
+Core Invariant: No mandatory containers. No mandatory sudo.
+
+Arguments:
+  id       Instance identifier or index (default: 1 -> .of/i/1)
+  target   Source directory (default: current repo)
+
+Note:
+  System package mode ('system' / 'pkg') is an experimental design concept
+  reserved for future packaging verification. The active and supported mode
+  is local source checkout execution.
+
+Examples:
+  of=$(.of/create)           # Creates .of/i/1 from current working tree
+  of=$(.of/create 2)         # Creates .of/i/2
+  of=$(.of/create 2 ~/fork)  # Creates .of/i/2 from an external source fork
+EOF
+    exit 1
+}
+
+# Parse arguments
+arg1="${1:-1}"
+arg2="${2:-}"
+
+if [ "$arg1" = "-h" ] || [ "$arg1" = "--help" ]; then
+    usage
+fi
+
+if [[ "$arg1" =~ ^[0-9]$ ]]; then
+    wid="$arg1"
+else
+    >&2 echo "Error: Instance ID must be a single digit (0-9) to prevent port collisions."
+    exit 1
+fi
+
+inst_id="$wid"
+
+# Fail fast if system package mode is requested
+if [ "$arg2" = "system" ] || [ "$arg2" = "pkg" ] || [ "$arg2" = "--system" ] || [[ "$arg1" =~ -system$ ]] || [[ "$arg1" =~ -pkg$ ]]; then
+    >&2 echo "Error: System package mode is not yet implemented. Use local source mode."
+    exit 1
+fi
+
+# Determine execution type (source checkout)
+type="source"
+srcdir="$repo_root"
+
+if [ -n "$arg2" ] && [ -d "$arg2" ]; then
+    type="source"
+    srcdir="$(cd "$arg2" >/dev/null 2>&1 && pwd -P)"
+fi
+
+# Calculate ports deterministically
+port_base=8000
+if [ -f "$thisdir/port_base.cnf" ]; then
+    port_base=$(head -n 1 "$thisdir/port_base.cnf" | tr -d ' \r\n')
+fi
+port=$((port_base + wid * 10))
+
+instances_dir="${OF_INSTANCES_DIR:-$thisdir/instances}"
+workdir="$instances_dir/$inst_id"
+mkdir -p "$instances_dir"
+
+# Ensure .of/i symlink exists when using standard instances dir
+if [ -z "${OF_INSTANCES_DIR:-}" ] && [ ! -L "$thisdir/i" ]; then
+    ln -sfn instances "$thisdir/i"
+fi
+
+# Stop and clean up existing instance if running
+if [ -x "$workdir/stop" ]; then
+    >&2 echo "Cleaning leftovers from instance $inst_id..."
+    "$workdir/stop" 1>&2 || true
+elif [ -x "$workdir/pg/stop" ]; then
+    "$workdir/pg/stop" 1>&2 || true
+fi
+
+# Wipe previous instance directory to guarantee a pristine state
+rm -rf "$workdir"
+mkdir -p "$workdir/dt"
+
+template_dir="$thisdir/source"
+if [ ! -d "$template_dir" ]; then
+    >&2 echo "Error: Template directory $template_dir not found."
+    exit 1
+fi
+
+expand_template() {
+    local src="$1"
+    local dst="$2"
+    local cur_workdir="$3"
+    local cur_datadir="$4"
+    local is_script="$5"
+    local u_name="${6:-}"
+    local u_disp="${7:-}"
+    local u_email="${8:-}"
+    local u_pass="${9:-}"
+    local u_tok="${10:-}"
+
+    local cur_srcdir=""
+    if [ "$type" = "source" ]; then
+        cur_srcdir="$workdir/src"
+    fi
+
+    if [ "$is_script" -eq 1 ]; then
+        cat <<'EOF' > "$dst"
+#!/bin/bash
+set -euo pipefail
+EOF
+    else
+        : > "$dst"
+    fi
+
+    T_WORKDIR="$cur_workdir" \
+    T_DATADIR="$cur_datadir" \
+    T_PORT="$port" \
+    T_USER="${USER:-$(id -un)}" \
+    T_SRCDIR="$cur_srcdir" \
+    T_USERNAME="$u_name" \
+    T_DISPLAYNAME="$u_disp" \
+    T_EMAIL="$u_email" \
+    T_PASSWORD="$u_pass" \
+    T_TOKEN="$u_tok" \
+    awk '
+    function rep(str, find, repl,   p, res) {
+        res = ""
+        while (p = index(str, find)) {
+            res = res substr(str, 1, p - 1) repl
+            str = substr(str, p + length(find))
+        }
+        return res str
+    }
+    NR == 1 && /^#!/ { next }
+    {
+        $0 = rep($0, "__display_name", ENVIRON["T_DISPLAYNAME"])
+        $0 = rep($0, "__username", ENVIRON["T_USERNAME"])
+        $0 = rep($0, "__password", ENVIRON["T_PASSWORD"])
+        $0 = rep($0, "__token", ENVIRON["T_TOKEN"])
+        $0 = rep($0, "__email", ENVIRON["T_EMAIL"])
+        $0 = rep($0, "__workdir", ENVIRON["T_WORKDIR"])
+        $0 = rep($0, "__datadir", ENVIRON["T_DATADIR"])
+        $0 = rep($0, "__port", ENVIRON["T_PORT"])
+        $0 = rep($0, "__srcdir", ENVIRON["T_SRCDIR"])
+        $0 = rep($0, "__user", ENVIRON["T_USER"])
+        print
+    }' "$src" >> "$dst"
+
+    if [ "$is_script" -eq 1 ]; then
+        chmod +x "$dst"
+    fi
+}
+
+# Expand templates using POSIX awk (zero m4 dependency)
+for filename in "$template_dir"/*; do
+    [ -e "$filename" ] || continue
+    if [ -d "$filename" ]; then
+        folder="$filename"
+        subname="$(basename "$folder")"
+        mkdir -p "$workdir/$subname"
+        for src in "$folder"/*.tmpl "$folder"/*.template "$folder"/*.m4; do
+            [ -f "$src" ] || continue
+            dst="$workdir/$subname/$(basename "$src")"
+            dst="${dst%.template}"
+            dst="${dst%.tmpl}"
+            dst="${dst%.m4}"
+            dst="${dst%.sh}"
+            is_script=0
+            if [[ "$src" == *.sh.tmpl ]] || [[ "$src" == *.sh.template ]] || [[ "$src" == *.sh.m4 ]]; then
+                is_script=1
+            fi
+            expand_template "$src" "$dst" "$workdir/$subname" "$workdir/$subname/dt" "$is_script"
+        done
+    else
+        [ -f "$filename" ] || continue
+        if [[ "$filename" == *.tmpl ]] || [[ "$filename" == *.template ]] || [[ "$filename" == *.m4 ]]; then
+            dest="$workdir/$(basename "$filename")"
+            dest="${dest%.template}"
+            dest="${dest%.tmpl}"
+            dest="${dest%.m4}"
+            dest="${dest%.sh}"
+            is_script=0
+            if [[ "$filename" == *.sh.tmpl ]] || [[ "$filename" == *.sh.template ]] || [[ "$filename" == *.sh.m4 ]]; then
+                is_script=1
+            fi
+            expand_template "$filename" "$dest" "$workdir" "$workdir/dt" "$is_script"
+        fi
+    fi
+done
+
+# Generate user personas from .of/users.cnf (fallback to admin, alice, bob)
+user_template_dir="$thisdir/.user"
+if [ -d "$user_template_dir" ]; then
+    personas=()
+    users_cnf="$thisdir/users.cnf"
+    if [ -f "$users_cnf" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            line="$(echo "$line" | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
+            [ -n "$line" ] || continue
+            personas+=("$line")
+        done < "$users_cnf"
+    fi
+
+    if [ "${#personas[@]}" -eq 0 ]; then
+        personas=(
+            "admin:Admin:admin@opensuse.org:a:flow-admin"
+            "alice:Alice:alice@example.com:a:flow-alice"
+            "bob:Bob:bob@example.com:a:flow-bob"
+        )
+    fi
+
+    for persona in "${personas[@]}"; do
+        IFS=":" read -r u_name u_disp u_email u_pass u_tok <<< "$persona"
+        u_disp="${u_disp:-$(echo "${u_name:0:1}" | tr '[:lower:]' '[:upper:]')${u_name:1}}"
+        u_email="${u_email:-${u_name}@example.com}"
+        u_pass="${u_pass:-a}"
+        u_tok="${u_tok:-flow-${u_name}}"
+
+        mkdir -p "$workdir/$u_name"
+
+        for src in "$user_template_dir"/*.tmpl; do
+            [ -f "$src" ] || continue
+            dst="$workdir/$u_name/$(basename "$src")"
+            dst="${dst%.tmpl}"
+            dst="${dst%.sh}"
+            is_script=0
+            if [[ "$src" == *.sh.tmpl ]]; then
+                is_script=1
+            fi
+            expand_template "$src" "$dst" "$workdir/$u_name" "$workdir/dt" "$is_script" \
+                "$u_name" "$u_disp" "$u_email" "$u_pass" "$u_tok"
+        done
+    done
+fi
+
+# Create required symlinks inside instance
+if [ "$type" = "source" ] && [ -n "$srcdir" ]; then
+    ln -sfn "$srcdir" "$workdir/src"
+fi
+if [ -d "$workdir/pg" ]; then
+    ln -sfn pg "$workdir/db"
+fi
+
+# Create convenience alias symlink inside instances (e.g. of1 -> 1)
+if [ -z "${OF_INSTANCES_DIR:-}" ] && [ "$inst_id" = "$wid" ]; then
+    ln -sfn "$wid" "$thisdir/instances/of$wid"
+fi
+
+# Output the canonical instance path
+if [ -n "${OF_INSTANCES_DIR:-}" ]; then
+    echo "$workdir"
+else
+    echo "$thisdir/i/$inst_id"
+fi

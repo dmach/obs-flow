@@ -1,0 +1,72 @@
+set -euo pipefail
+
+mkdir -p __datadir
+
+set -a
+[ ! -f __workdir/../conf.env ] || source __workdir/../conf.env
+set +a
+
+SSHD_BIN=$(command -v sshd 2>/dev/null || command -v /usr/sbin/sshd 2>/dev/null || true)
+if [ -z "$SSHD_BIN" ]; then
+    >&2 echo "OpenSSH daemon (sshd) binary not found; skipping sshd start"
+    exit 0
+fi
+
+if [ "${OF_SSH_DISABLED:-${ENVIRON_OF_SSH_DISABLED:-0}}" = "1" ]; then
+    exit 0
+fi
+
+# Generate host key if not present
+if [ ! -f __workdir/../dt/ssh_host_ed25519_key ]; then
+    ssh-keygen -t ed25519 -f __workdir/../dt/ssh_host_ed25519_key -N "" -q
+    chmod 0600 __workdir/../dt/ssh_host_ed25519_key
+fi
+
+# Ensure authorized_keys exists
+if [ ! -f __workdir/../dt/authorized_keys ]; then
+    touch __workdir/../dt/authorized_keys
+    chmod 0600 __workdir/../dt/authorized_keys
+fi
+
+ssh_port="${OBS_FLOW_SSH_PORT:-$((__port + 100))}"
+
+cat > __datadir/sshd_config <<EOF
+Port ${ssh_port}
+ListenAddress 127.0.0.1
+HostKey __workdir/../dt/ssh_host_ed25519_key
+AuthorizedKeysFile __workdir/../dt/authorized_keys
+PidFile __workdir/.pid
+StrictModes no
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+UsePAM no
+PrintMotd no
+EOF
+
+# Check if sshd is already running (noop if status succeeds)
+if [ -x __workdir/status ] && __workdir/status >/dev/null 2>&1; then
+    exit 0
+fi
+rm -f __workdir/.pid
+
+if ! $SSHD_BIN -f __datadir/sshd_config -e >> __workdir/../.cout 2>> __workdir/../.cerr; then
+    >&2 echo "Error: Failed to start OpenSSH daemon (sshd). Check __workdir/../.cerr for details."
+    exit 1
+fi
+
+# Poll until sshd has written its PID and is confirmed active (up to 5 seconds)
+counter=1
+until [ $counter -gt 25 ]; do
+    sleep 0.2
+    if [ -f __workdir/.pid ]; then
+        pid=$(cat __workdir/.pid 2>/dev/null || true)
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            exit 0
+        fi
+    fi
+    ((counter++))
+done
+
+>&2 echo "Error: OpenSSH daemon (sshd) failed to start within 5 seconds. Check __workdir/../.cerr for details."
+exit 1

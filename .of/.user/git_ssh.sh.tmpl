@@ -1,0 +1,10 @@
+set -euo pipefail
+
+KEYFILE="__workdir/../dt/__username_id_ed25519"
+if [ ! -f "$KEYFILE" ]; then
+    echo "SSH key not found at $KEYFILE. Run __workdir/add_ssh_key first." >&2
+    exit 1
+fi
+
+export GIT_SSH_COMMAND="ssh -i $KEYFILE -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes"
+exec git -c "user.name=__display_name" -c "user.email=__email" "$@"

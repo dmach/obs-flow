@@ -1,0 +1,52 @@
+#!/bin/bash
+set -exo pipefail
+
+of=$(.of/create)
+
+# 1. Start instance
+"$of/start"
+
+# 2. Check health status
+"$of/status"
+
+# 3. Generate a temporary test SSH keypair
+TMP_KEY="$of/dt/test_ed25519"
+if [ ! -f "$TMP_KEY" ]; then
+    ssh-keygen -t ed25519 -f "$TMP_KEY" -N "" -q
+    chmod 0600 "$TMP_KEY"
+fi
+PUBKEY=$(cat "${TMP_KEY}.pub")
+
+# 4. Insert test key into database for user 'admin' via manage shell
+"$of/sql_test" 0 == "SELECT count(*) FROM accounts_sshkey WHERE name='test_ssh'"
+
+SSH_PUBKEY="$PUBKEY" "$of/manage" shell -c "
+import os
+from accounts.models import User, SSHKey
+user = User.objects.get(username='admin')
+pubkey = os.environ['SSH_PUBKEY']
+SSHKey.objects.filter(user=user, name='test_ssh').delete()
+SSHKey.objects.create(user=user, name='test_ssh', public_key=pubkey)
+print('SSHKey registered successfully')
+"
+"$of/sql_test" 1 == "SELECT count(*) FROM accounts_sshkey WHERE name='test_ssh'"
+
+# 5. Explicitly dump authorized keys for local sshd
+"$of/dump_keys"
+
+# 6. Verify authorized_keys contains the command pointing to git_shell with --key-id
+grep -E "manage git_shell admin --key-id" "$of/dt/authorized_keys"
+
+# 7. Test real SSH execution through the unprivileged OpenSSH daemon
+SSH_PORT=$(grep "OBS_FLOW_SSH_PORT=" "$of/conf.env" | cut -d= -f2)
+SSH_OUT=$(ssh -p "$SSH_PORT" -i "$TMP_KEY" \
+    -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null \
+    -o BatchMode=yes \
+    "${USER:-$(id -un)}@127.0.0.1" "git-upload-pack 'project.git'" 2>&1 || true)
+
+echo "OpenSSH Execution Output:"
+echo "$SSH_OUT"
+echo "$SSH_OUT" | grep -E "OBS Flow SSH Error: Project 'project' not found"
+
+echo "OpenSSH end-to-end acceptance test passed successfully!"

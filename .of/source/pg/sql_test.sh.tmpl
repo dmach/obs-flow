@@ -1,0 +1,10 @@
+set -euo pipefail
+
+last="${!#}"
+other=("${@:1:$#-1}")
+res="$(__workdir/sql "$last" | tr -d ' \r\n')"
+
+if ! test "${other[@]}" "$res"; then
+    echo "SQL TEST FAILED: expected ${other[*]} got '$res' (query: $last)" >&2
+    exit 1
+fi

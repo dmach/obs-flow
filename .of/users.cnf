@@ -1,0 +1,5 @@
+# Default user personas provisioned into each workbench instance
+# Format: username[:display_name[:email[:password[:token]]]]
+admin:Admin:admin@opensuse.org:a:flow-admin
+alice:Alice:alice@example.com:a:flow-alice
+bob:Bob:bob@example.com:a:flow-bob

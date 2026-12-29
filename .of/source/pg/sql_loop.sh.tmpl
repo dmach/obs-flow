@@ -1,0 +1,14 @@
+# sql_loop - Repeatedly execute a PostgreSQL query in the background or foreground
+set -euo pipefail
+
+query="${1:-"SELECT version(), pg_sleep(1);"}"
+sleep_interval="${2:-}"
+
+mkdir -p __workdir/jobs
+
+echo "${query}" "${sleep_interval}" >> __workdir/jobs/$$.log
+
+while : ; do
+    __workdir/sql "$query" >> __workdir/jobs/$$.log 2>&1 || true
+    [ -z "$sleep_interval" ] || sleep "$sleep_interval"
+done

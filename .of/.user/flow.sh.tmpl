@@ -1,0 +1,4 @@
+set -euo pipefail
+export OBS_FLOW_SERVER_URL="http://127.0.0.1:__port"
+export OBS_FLOW_TOKEN="$(head -n 1 __workdir/token.txt | tr -d '\r\n')"
+exec __srcdir/flow "$@"

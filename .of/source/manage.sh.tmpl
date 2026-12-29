@@ -1,0 +1,4 @@
+set -a
+[ ! -f __workdir/conf.env ] || source __workdir/conf.env
+set +a
+exec uv run --directory __srcdir --package obs-flow-server python __srcdir/packages/server/src/obs_flow_server/manage.py "$@"

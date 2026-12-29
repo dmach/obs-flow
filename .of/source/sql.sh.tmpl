@@ -1,0 +1,4 @@
+# sql - Direct psql shortcut to instance PostgreSQL database
+set -euo pipefail
+
+exec __workdir/pg/sql "$@"

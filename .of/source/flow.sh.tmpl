@@ -1,0 +1,6 @@
+set -a
+[ ! -f __workdir/conf.env ] || source __workdir/conf.env
+set +a
+export OBS_FLOW_SERVER_URL="${OBS_FLOW_SERVER_URL:-http://127.0.0.1:__port}"
+export OBS_FLOW_TOKEN="${OBS_FLOW_TOKEN:-flow-admin}"
+exec __srcdir/flow "$@"

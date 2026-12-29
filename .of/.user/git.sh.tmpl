@@ -1,0 +1,10 @@
+set -euo pipefail
+username="__username"
+password="$(head -n 1 __workdir/password.txt | tr -d '\r\n')"
+auth_header="Authorization: Basic $(printf '%s:%s' "$username" "$password" | base64)"
+
+exec git -c "credential.helper=" \
+    -c "http.extraHeader=$auth_header" \
+    -c "user.name=__display_name" \
+    -c "user.email=__email" \
+    "$@"

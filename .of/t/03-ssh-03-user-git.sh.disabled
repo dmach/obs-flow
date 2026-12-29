@@ -1,0 +1,41 @@
+#!/bin/bash
+set -exo pipefail
+
+of=$(.of/create)
+
+# 1. Start instance
+"$of/start"
+"$of/status"
+
+# 2. Verify alice does not exist initially (proves clean instance reset)
+"$of/sql_test" 0 == "SELECT count(*) FROM accounts_user WHERE username='alice'"
+
+# Provision user alice and configure SSH key
+"$of/alice/create"
+"$of/alice/add_ssh_key"
+
+# Verify alice's SSH key exists in database (implicitly verifies user and key creation)
+"$of/sql_test" 1 == "SELECT count(*) FROM accounts_sshkey WHERE user_id = (SELECT id FROM accounts_user WHERE username='alice')"
+
+# 4. Clone repository over OpenSSH using alice's SSH key
+CLONE_DIR="$of/dt/alice_clone_ssh"
+rm -rf "$CLONE_DIR"
+
+"$of/alice/git_ssh" clone "$("$of/print_ssh_address")/package/openSUSE:Factory/osc.git" "$CLONE_DIR"
+
+# 5. Verify cloned repository structure
+cd "$CLONE_DIR"
+test -d .git
+
+# 6. Create a commit on private branch and push over SSH
+git checkout -B private/alice/ssh-feature
+git config user.name "Alice"
+git config user.email "alice@example.com"
+echo "hello from alice over SSH $(date)" > ssh_feature.txt
+git add ssh_feature.txt
+git commit -m "Alice's feature commit over SSH"
+git log -1
+
+"$of/alice/git_ssh" push origin +private/alice/ssh-feature
+
+echo "04-user-git-ssh.sh (SSH git clone and push by user) passed successfully!"

@@ -1,0 +1,34 @@
+# api - RPC API client authenticated as __username
+set -euo pipefail
+
+endpoint=""
+payload="{}"
+curl_args=()
+
+for arg in "$@"; do
+    if [ -z "$endpoint" ] && [[ "$arg" =~ ^/ || "$arg" =~ ^api/ ]]; then
+        if [[ "$arg" =~ ^/ ]]; then
+            endpoint="$arg"
+        else
+            endpoint="/$arg"
+        fi
+    elif [[ "$arg" =~ ^\{.*\} ]] || [[ "$arg" =~ ^\[.*\] ]]; then
+        payload="$arg"
+    else
+        curl_args+=("$arg")
+    fi
+done
+
+if [ -z "$endpoint" ]; then
+    >&2 echo "Usage: api [curl_options] <endpoint> [json_payload]"
+    exit 1
+fi
+
+token="$(head -n 1 __workdir/token.txt | tr -d '\r\n')"
+
+exec curl -s "http://127.0.0.1:__port$endpoint" \
+    -X POST \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $token" \
+    -d "$payload" \
+    "${curl_args[@]}"

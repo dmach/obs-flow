@@ -1,0 +1,145 @@
+#!/bin/bash
+# .of/cleanup - Gracefully stop and clean OBS Flow workbench instances and étalon containers
+set -euo pipefail
+
+thisdir="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P)"
+instances_dir="${OF_INSTANCES_DIR:-$thisdir/instances}"
+
+force=0
+target="--all"
+
+for arg in "$@"; do
+    case "$arg" in
+        -f|--force|-y)
+            force=1
+            ;;
+        -h|--help)
+            cat <<'EOF'
+Usage: .of/cleanup [id|--all] [-f|--force]
+
+By default, prints a copyable shell snippet of exact commands to stop instances.
+Use -f / --force to execute the cleanup automatically.
+
+Note: Cleanup is completely optional. Idle instances consume 0% CPU and negligible memory,
+and calling .of/create idempotently resets instances on the next run.
+
+Examples:
+  .of/cleanup            # Preview copyable cleanup commands for all instances
+  .of/cleanup -f         # Execute cleanup for all instances
+  .of/cleanup 1          # Preview cleanup commands for instance 1
+  .of/cleanup 1 -f       # Execute cleanup for instance 1
+EOF
+            exit 0
+            ;;
+        *)
+            target="$arg"
+            ;;
+    esac
+done
+
+cleanup_instance() {
+    local dir="$1"
+    local name="$(basename "$dir")"
+    local parent="$(dirname "$dir")"
+
+    if [ "$force" -eq 1 ]; then
+        if [ -x "$dir/stop" ]; then
+            echo "Stopping daemons in instance $name..."
+            "$dir/stop" >/dev/null 2>&1 || true
+        elif [ -x "$dir/pg/stop" ]; then
+            echo "Stopping PostgreSQL in instance $name..."
+            "$dir/pg/stop" >/dev/null 2>&1 || true
+        fi
+        echo "Removing instance $name..."
+        rm -rf "$dir"
+        rm -f "$parent/of$name"
+    else
+        echo "$dir/stop && rm -rf $dir $parent/of$name"
+    fi
+}
+
+found=0
+
+if [ "$force" -eq 0 ]; then
+    echo "# Note: Cleanup is completely optional because idle instances consume 0% CPU."
+    echo "# To execute automatically, run: .of/cleanup -f"
+    echo "# Or copy and run the following commands:"
+    echo ""
+fi
+
+if [ -d "$instances_dir" ]; then
+    if [ "$target" = "--all" ]; then
+        for inst in "$instances_dir"/*; do
+            [ -d "$inst" ] || continue
+            [ ! -L "$inst" ] || continue
+            name="$(basename "$inst")"
+
+            if [ "$name" = "etalon" ]; then
+                for sub_inst in "$inst"/*; do
+                    [ -d "$sub_inst" ] || continue
+                    [ ! -L "$sub_inst" ] || continue
+                    found=1
+                    cleanup_instance "$sub_inst"
+                done
+                if [ "$force" -eq 1 ]; then
+                    rm -rf "$inst"
+                fi
+                continue
+            fi
+
+            found=1
+            cleanup_instance "$inst"
+        done
+    else
+        canonical_instances="$(cd "$instances_dir" 2>/dev/null && pwd -P || echo "")"
+        clean_target="${target#of}"
+        target_dir=""
+        if [ -d "$target" ]; then
+            candidate="$(cd "$target" >/dev/null 2>&1 && pwd -P)"
+            # Validate candidate is strictly a child instance inside $instances_dir (or etalon/<sub_id>)
+            if [ -n "$canonical_instances" ] && ( [ "$(dirname "$candidate")" = "$canonical_instances" ] || [ "$(dirname "$(dirname "$candidate")")" = "$canonical_instances" ] ); then
+                target_dir="$candidate"
+            else
+                >&2 echo "Error: Target '$target' is not an instance directory inside $instances_dir"
+                exit 1
+            fi
+        elif [ -d "$instances_dir/$target" ] && [ ! -L "$instances_dir/$target" ]; then
+            target_dir="$(cd "$instances_dir/$target" >/dev/null 2>&1 && pwd -P)"
+        elif [ -d "$instances_dir/$clean_target" ] && [ ! -L "$instances_dir/$clean_target" ]; then
+            target_dir="$(cd "$instances_dir/$clean_target" >/dev/null 2>&1 && pwd -P)"
+        fi
+
+        if [ -n "$target_dir" ] && [ -d "$target_dir" ]; then
+            found=1
+            cleanup_instance "$target_dir"
+        else
+            if [ "$force" -eq 1 ]; then
+                echo "Instance '$target' not found."
+            fi
+        fi
+    fi
+fi
+
+# Check for running étalon containers using podman
+if command -v podman >/dev/null 2>&1 && [ "$target" = "--all" ]; then
+    while read -r cname _; do
+        [ -n "$cname" ] || continue
+        found=1
+        if [ "$force" -eq 1 ]; then
+            echo "Stopping étalon container $cname..."
+            podman rm -f "$cname" >/dev/null 2>&1 || true
+        else
+            echo "podman rm -f $cname"
+        fi
+    done < <(podman ps -a --filter "name=of.etalon" --format "{{.Names}} {{.ID}}" 2>/dev/null || true)
+fi
+
+if [ "$found" -eq 0 ]; then
+    if [ "$force" -eq 1 ]; then
+        echo "No active instances or containers to clean."
+    else
+        echo "# (No active instances or containers found to clean.)"
+    fi
+elif [ "$force" -eq 1 ]; then
+    echo "Cleanup complete."
+fi

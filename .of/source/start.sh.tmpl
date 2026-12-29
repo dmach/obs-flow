@@ -1,0 +1,72 @@
+# start - Monolithic daemon and service supervisor for OBS Flow instance
+set -euo pipefail
+
+mkdir -p __workdir/dt
+__workdir/gen_env
+
+set -a
+[ ! -f __workdir/conf.env ] || source __workdir/conf.env
+set +a
+
+# 1. Check if server is already active and healthy (noop if status succeeds)
+if [ -x __workdir/status ] && __workdir/status >/dev/null 2>&1; then
+    echo "OBS Flow is already running at $(__workdir/print_address)"
+    exit 0
+fi
+rm -f __workdir/.pid
+
+# 2. Start PostgreSQL database subsystem
+if [ -d __workdir/db ] && [ "${OF_DB_AUTOSTART:-${ENVIRON_OF_DB_AUTOSTART:-1}}" != "0" ]; then
+    __workdir/db/status >& /dev/null || __workdir/db/start
+    [ -e __workdir/db/sql_obs_flow ] || __workdir/db/create_db obs_flow
+fi
+
+# 3. Seed initial database migrations and fixtures on first boot
+if [ ! -f __workdir/dt/.initialized ]; then
+    if ! __workdir/populate_data >> __workdir/.cout 2>> __workdir/.cerr; then
+        >&2 echo "Error: Database initialization (populate_data) failed. Check __workdir/.cerr for details."
+        exit 1
+    fi
+    touch __workdir/dt/.initialized
+fi
+
+# 4. Start OpenSSH daemon subsystem
+if [ -d __workdir/sshd ]; then
+    __workdir/sshd/start
+fi
+
+# 5. Launch the obs-flow django-bolt server in its own process group.
+# Note: os.setsid() creates a new session and process group (PGID == PID).
+# This guarantees that 'kill -- -$pid' in stop.sh terminates the entire process tree (uv and
+# all child python daemons), preventing orphaned processes from holding port __port.
+(
+    set -a
+    [ ! -f __workdir/conf.env ] || source __workdir/conf.env
+    set +a
+    cd __srcdir
+    exec python3 -c "
+import os
+os.setsid()
+os.execvp('uv', ['uv', 'run', '--package', 'obs-flow-server', 'python', '__srcdir/packages/server/src/obs_flow_server/manage.py', 'runbolt', '--host', '127.0.0.1', '--port', '__port'])
+" >> __workdir/.cout 2>> __workdir/.cerr
+) &
+pid=$!
+echo "$pid" > __workdir/.pid
+
+# 6. Poll health check until responsive or timeout
+counter=1
+until [ $counter -gt 30 ]; do
+    sleep 0.2
+    if __workdir/status >/dev/null 2>&1; then
+        echo "Started OBS Flow (PID $pid) at $(__workdir/print_address)"
+        exit 0
+    fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+        >&2 echo "OBS Flow process ($pid) exited unexpectedly during startup. Check __workdir/.cerr for details."
+        exit 1
+    fi
+    ((counter++))
+done
+
+>&2 echo "Timeout expired while waiting for OBS Flow (PID $pid) to respond."
+exit 1

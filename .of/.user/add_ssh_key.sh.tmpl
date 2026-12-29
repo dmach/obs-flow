@@ -1,0 +1,23 @@
+set -euo pipefail
+
+KEYFILE="__workdir/../dt/__username_id_ed25519"
+if [ ! -f "$KEYFILE" ]; then
+    ssh-keygen -t ed25519 -f "$KEYFILE" -N "" -q
+    chmod 0600 "$KEYFILE"
+fi
+
+PUBKEY=$(cat "${KEYFILE}.pub")
+USER_NAME="__username" SSH_PUBKEY="$PUBKEY" __workdir/../manage shell -c "
+import os
+from accounts.models import User, SSHKey
+
+username = os.environ['USER_NAME']
+pubkey = os.environ['SSH_PUBKEY']
+
+user, _ = User.objects.get_or_create(username=username, defaults={'is_active': True, 'is_local_account': True})
+SSHKey.objects.filter(user=user, name=f'{username}_key').delete()
+SSHKey.objects.create(user=user, name=f'{username}_key', public_key=pubkey)
+print(f'Registered SSH key for user {username}')
+"
+
+__workdir/../dump_keys

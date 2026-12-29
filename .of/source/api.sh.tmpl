@@ -1,0 +1,39 @@
+# api - RPC API client for OBS Flow instance
+set -euo pipefail
+
+set -a
+[ ! -f __workdir/conf.env ] || source __workdir/conf.env
+set +a
+
+endpoint=""
+payload="{}"
+curl_args=()
+
+for arg in "$@"; do
+    if [ -z "$endpoint" ] && [[ "$arg" =~ ^/ || "$arg" =~ ^api/ ]]; then
+        if [[ "$arg" =~ ^/ ]]; then
+            endpoint="$arg"
+        else
+            endpoint="/$arg"
+        fi
+    elif [[ "$arg" =~ ^\{.*\} ]] || [[ "$arg" =~ ^\[.*\] ]]; then
+        payload="$arg"
+    else
+        curl_args+=("$arg")
+    fi
+done
+
+if [ -z "$endpoint" ]; then
+    >&2 echo "Usage: api [curl_options] <endpoint> [json_payload]"
+    exit 1
+fi
+
+base_url="${OBS_FLOW_SERVER_URL:-http://127.0.0.1:__port}"
+token="${OBS_FLOW_TOKEN:-flow-admin}"
+
+exec curl -s "$base_url$endpoint" \
+    -X POST \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $token" \
+    -d "$payload" \
+    "${curl_args[@]}"

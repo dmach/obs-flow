@@ -1,0 +1,17 @@
+[project]
+name = "obs-flow-git-ssh"
+version = "0.1.0"
+description = "Model-agnostic SSH transport and command execution for OBS Flow."
+readme = "README.md"
+authors = [
+    { name = "OBS Flow Team", email = "obs-flow@suse.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/obs_flow_git_ssh"]

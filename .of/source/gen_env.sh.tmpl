@@ -1,0 +1,19 @@
+set -e
+[ -e __workdir/conf.env ] || (
+    echo "export OBS_FLOW_SERVER_URL=http://127.0.0.1:__port"
+    echo "export OBS_FLOW_TOKEN=flow-admin"
+    echo "export OBS_FLOW_PORT=__port"
+    echo "export OBS_FLOW_SSH_PORT=$((__port + 100))"
+    echo "export OBS_FLOW_SSH_URL=ssh://127.0.0.1:$((__port + 100))"
+    echo "export OBS_FLOW_DATA_DIR=__workdir/dt"
+    echo "export GIT_FORGE_ROOT=__workdir/dt/git_repos"
+    echo "export GIT_HOOKS_SOCKET_PATH=__workdir/dt/hooks.sock"
+    echo "export GIT_LFS_ROOT=__workdir/dt/lfs"
+    echo "export PGHOST=__workdir/pg/dt"
+    echo "export PGDATABASE=obs_flow"
+    [ -z "${UV_PROJECT_ENVIRONMENT:-}" ] || echo "export UV_PROJECT_ENVIRONMENT=$UV_PROJECT_ENVIRONMENT"
+    [ -z "${UV_LINK_MODE:-}" ] || echo "export UV_LINK_MODE=$UV_LINK_MODE"
+    for i in "$@"; do
+        [ -z "$i" ] || echo "export $i"
+    done
+) > __workdir/conf.env

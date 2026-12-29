@@ -1,0 +1,16 @@
+FROM opensuse/leap:16.0
+ENV container docker
+ENV LANG en_US.UTF-8
+
+RUN zypper --gpg-auto-import-keys ref && \
+    zypper -n install -y \
+        python313 python313-pip python313-uv \
+        postgresql postgresql-server \
+        openssh openssh-server \
+        git-core curl tar make findutils \
+        iproute2 gawk
+
+WORKDIR /opt/project
+ENV TZ UTC
+
+ENTRYPOINT ["/usr/bin/tail", "-f", "/dev/null"]

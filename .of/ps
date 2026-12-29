@@ -1,0 +1,76 @@
+#!/bin/bash
+# .of/ps - List active and stopped OBS Flow workbench instances and étalon containers
+set -euo pipefail
+
+thisdir="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd -P)"
+instances_dir="${OF_INSTANCES_DIR:-$thisdir/instances}"
+
+printf "%-10s %-10s %-10s %-10s %-10s %s\n" "INSTANCE" "STATUS" "HTTP PORT" "SSH PORT" "PID" "WORKBENCH PATH"
+printf "%-10s %-10s %-10s %-10s %-10s %s\n" "--------" "------" "---------" "--------" "---" "--------------"
+
+found=0
+
+print_instance_row() {
+    local row_name="$1"
+    local dir="$2"
+    local rel_path="$3"
+
+    local http_port="-"
+    local ssh_port="-"
+    local pid="-"
+    local status="STOPPED"
+
+    if [ -f "$dir/conf.env" ]; then
+        http_port=$(grep -E '^export OBS_FLOW_PORT=' "$dir/conf.env" | cut -d= -f2 || echo "-")
+        ssh_port=$(grep -E '^export OBS_FLOW_SSH_PORT=' "$dir/conf.env" | cut -d= -f2 || echo "-")
+    fi
+
+    if [ -f "$dir/.pid" ]; then
+        local p
+        p=$(cat "$dir/.pid" 2>/dev/null || true)
+        if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then
+            pid="$p"
+            status="RUNNING"
+        fi
+    fi
+
+    printf "%-10s %-10s %-10s %-10s %-10s %s\n" "$row_name" "$status" "$http_port" "$ssh_port" "$pid" "$rel_path"
+}
+
+if [ -d "$instances_dir" ]; then
+    for inst in "$instances_dir"/*; do
+        [ -d "$inst" ] || continue
+        [ ! -L "$inst" ] || continue  # skip alias symlinks like of1 -> 1
+
+        name="$(basename "$inst")"
+
+        if [ "$name" = "etalon" ]; then
+            for sub_inst in "$inst"/*; do
+                [ -d "$sub_inst" ] || continue
+                [ ! -L "$sub_inst" ] || continue
+                sub_name="$(basename "$sub_inst")"
+                [ "$sub_name" != "venv" ] || continue
+                found=1
+                print_instance_row "etalon/$sub_name" "$sub_inst" ".of/instances/etalon/$sub_name"
+            done
+            continue
+        fi
+
+        found=1
+        print_instance_row "$name" "$inst" ".of/i/$name"
+    done
+fi
+
+# Check for active étalon containers using podman
+if command -v podman >/dev/null 2>&1; then
+    while read -r cname cstatus cid; do
+        [ -n "$cname" ] || continue
+        found=1
+        short_id="${cid:0:8}"
+        printf "%-10s %-10s %-10s %-10s %-10s %s\n" "$cname" "CONTAINER" "-" "-" "$short_id" "Étalon ($cstatus)"
+    done < <(podman ps --filter "name=of.etalon" --format "{{.Names}} {{.Status}} {{.ID}}" 2>/dev/null || true)
+fi
+
+if [ "$found" -eq 0 ]; then
+    echo "(No active instances or containers found. Create one with: of=\$(.of/create))"
+fi

@@ -1,0 +1,4 @@
+# print_dsn - Output libpq/psycopg-compatible key-value DSN for PostgreSQL connection
+set -euo pipefail
+dbname="${1:-obs_flow}"
+echo "dbname=$dbname host=__datadir"

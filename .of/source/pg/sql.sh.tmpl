@@ -1,0 +1,27 @@
+# sql - Interactive psql client and query runner connected to instance database
+set -euo pipefail
+
+default_db="obs_flow"
+if [ -f __workdir/default_db.cnf ]; then
+    default_db=$(head -n 1 __workdir/default_db.cnf | tr -d ' \r\n')
+fi
+export PGDATABASE="${PGDATABASE:-$default_db}"
+export PGHOST=__datadir
+
+if [ "$#" -eq 0 ]; then
+    exec psql -P pager=off
+elif [[ "$1" == -* ]]; then
+    exec psql -P pager=off "$@"
+elif [ "$#" -eq 1 ]; then
+    base="$(basename "$0")"
+    if [ "$base" = "sql" ]; then
+        exec psql -P pager=off -t -c "$1"
+    else
+        db="${base#*_}"
+        exec psql -d "$db" -P pager=off -t -c "$1"
+    fi
+else
+    db="$1"
+    shift
+    exec psql -d "$db" -P pager=off -t -c "$*"
+fi

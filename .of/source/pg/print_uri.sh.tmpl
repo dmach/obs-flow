@@ -1,0 +1,4 @@
+# print_uri - Output standard postgresql:// URI for PostgreSQL connection
+set -euo pipefail
+dbname="${1:-obs_flow}"
+echo "postgresql:///$dbname?host=__datadir"

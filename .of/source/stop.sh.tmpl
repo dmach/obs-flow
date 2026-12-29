@@ -1,0 +1,41 @@
+# stop - Gracefully stop all services in the correct shutdown order
+set -euo pipefail
+
+# 1. Stop OpenSSH daemon subsystem first to reject new incoming connections
+if [ -x __workdir/sshd/stop ]; then
+    __workdir/sshd/stop
+fi
+
+# 2. Stop server process group and wait gracefully for in-flight requests
+if [ -e __workdir/.pid ]; then
+    pid=$(cat __workdir/.pid 2>/dev/null || true)
+    if [ -n "$pid" ]; then
+        # Terminate entire process group to prevent orphaned python daemons
+        kill -- -"$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+        # Wait up to 3 seconds for all processes in group to terminate
+        counter=1
+        while [ $counter -le 15 ] && (kill -0 "$pid" 2>/dev/null || kill -0 -- -"$pid" 2>/dev/null); do
+            sleep 0.2
+            ((counter++))
+        done
+        # Force kill any remaining processes in the group
+        if kill -0 "$pid" 2>/dev/null || kill -0 -- -"$pid" 2>/dev/null; then
+            kill -9 -- -"$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
+        fi
+        
+        # Final loop to guarantee port release in extreme cases before proceeding
+        counter=1
+        while [ $counter -le 5 ] && (kill -0 "$pid" 2>/dev/null || kill -0 -- -"$pid" 2>/dev/null); do
+            sleep 0.2
+            ((counter++))
+        done
+    fi
+    rm -f __workdir/.pid
+fi
+
+# 3. Stop PostgreSQL database cleanly after server has terminated
+if [ -x __workdir/pg/stop ]; then
+    __workdir/pg/stop >/dev/null 2>&1 || true
+fi
+
+exit 0
