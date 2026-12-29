@@ -6,7 +6,6 @@ from typing import Any
 import click
 import msgspec
 
-
 # style can be either a string ("green"), a dict ({"fg": "green", "bold": True}) or a callable
 StyleType = str | dict[str, Any] | Callable[[Any], str | dict[str, Any]]
 

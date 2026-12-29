@@ -6,14 +6,14 @@ endpoints for managing bookmarks.
 
 import msgspec
 from obs_flow_common.messages import (
-    BookmarkListRequest,
-    BookmarkListResponse,
     BookmarkAddRequest,
     BookmarkAddResponse,
-    BookmarkRemoveRequest,
-    BookmarkRemoveResponse,
     BookmarkImportRequest,
     BookmarkImportResponse,
+    BookmarkListRequest,
+    BookmarkListResponse,
+    BookmarkRemoveRequest,
+    BookmarkRemoveResponse,
 )
 
 from obs_flow_client.connection import Connection

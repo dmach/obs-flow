@@ -6,7 +6,6 @@ import click
 
 from . import commands
 
-
 COMMANDS_MODULE = commands
 if COMMANDS_MODULE.__file__ is None:
     raise RuntimeError("The commands module must be a regular package with an __init__.py file.")

@@ -1,5 +1,6 @@
 from django.urls import path
-from .views import LoginModalView, LocalLoginFormView, CustomLogoutView, token_list, preferences
+
+from .views import CustomLogoutView, LocalLoginFormView, LoginModalView, preferences, token_list
 
 urlpatterns = [
     path("login/", LoginModalView.as_view(), name="login"),

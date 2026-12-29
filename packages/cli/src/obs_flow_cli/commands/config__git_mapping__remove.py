@@ -8,6 +8,7 @@ def cli(id: int) -> None:
 
     from obs_flow_client import git_mapping_remove
     from obs_flow_common.messages import GitMappingRemoveRequest
+
     from ..helpers import get_connection
 
     req = GitMappingRemoveRequest(id=id)

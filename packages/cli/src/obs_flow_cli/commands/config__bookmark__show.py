@@ -7,8 +7,10 @@ def cli(name: str) -> None:
     """Show a bookmark's URL."""
 
     import sys
+
     from obs_flow_client import bookmark_list
     from obs_flow_common.messages import BookmarkListRequest
+
     from ..helpers import get_connection
 
     req = BookmarkListRequest()

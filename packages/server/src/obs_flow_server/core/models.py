@@ -21,6 +21,7 @@ class Project(models.Model):
         if self.review_debounce_minutes is not None:
             return self.review_debounce_minutes
         from django.conf import settings
+
         return settings.REVIEW_DEBOUNCE_MINUTES
 
     def __str__(self):

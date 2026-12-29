@@ -1,5 +1,4 @@
 import pytest
-
 from obs_flow_common.pull_requests import pull_request_build_text_id, pull_request_parse_text_id
 
 

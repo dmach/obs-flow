@@ -1,6 +1,11 @@
-from django.test import TestCase, Client
-from django.urls import reverse
+import json
+
 from accounts.models import User
+from django.test import Client, TestCase
+from django.urls import reverse
+from django_bolt.testing import TestClient
+from obs_flow_server.api import api
+
 from bookmarks.models import Bookmark
 
 
@@ -141,11 +146,6 @@ class BookmarkWebTests(TestCase):
         self.assertEqual(Bookmark.objects.count(), 0)
 
 
-import json
-from django_bolt.testing import TestClient
-from obs_flow_server.api import api
-
-
 class BookmarkAPITests(TestCase):
     def setUp(self):
         self.user = User.objects.create(
@@ -157,6 +157,7 @@ class BookmarkAPITests(TestCase):
         )
         from accounts.helpers import generate_secure_token
         from accounts.models import Token
+
         raw_token, last_eight, token_hash = generate_secure_token()
         Token.objects.create(
             user=self.user,

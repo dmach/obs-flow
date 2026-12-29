@@ -7,7 +7,8 @@ def cli() -> None:
 
     from obs_flow_client import review_scope_list
     from obs_flow_common.messages import ReviewScopeListRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review_scope import ReviewScopeRenderer
 
     req = ReviewScopeListRequest()

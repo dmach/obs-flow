@@ -22,6 +22,16 @@ run: ## Run the django-bolt server in development mode
 dbshell: ## Open a database shell
 	uv run --package obs-flow-server python packages/server/src/obs_flow_server/manage.py dbshell
 
+.PHONY: lint
+lint: ## Check code formatting and lint errors with ruff
+	uv run ruff check .
+	uv run ruff format --check .
+
+.PHONY: format
+format: ## Format code and fix auto-fixable lint errors with ruff
+	uv run ruff check --fix .
+	uv run ruff format .
+
 .PHONY: test
 test: ## Run all tests (pytest and Django tests)
 	uv run --all-packages pytest

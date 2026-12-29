@@ -3,7 +3,9 @@ import click
 
 @click.command(name="remove")
 @click.option("--project", required=True, help="The name of the project.")
-@click.option("--type", required=True, type=click.Choice(["project", "package", "staging"]), help="The configuration type.")
+@click.option(
+    "--type", required=True, type=click.Choice(["project", "package", "staging"]), help="The configuration type."
+)
 @click.option("--user", help="The reviewer username.")
 @click.option("--group", help="The reviewer group name.")
 @click.option("--role", help="The dynamic reviewer role.")
@@ -12,7 +14,8 @@ def cli(project: str, type: str, user: str | None, group: str | None, role: str 
 
     from obs_flow_client import review_config_remove
     from obs_flow_common.messages import ReviewConfigRemoveRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review_config import ReviewConfigRenderer
 
     # exactly one of user, group, or role must be provided

@@ -5,6 +5,7 @@ from django.core.checks import Error, Tags, register
 @register(Tags.compatibility)
 def check_review_debounce_setting(app_configs, **kwargs):
     from django.conf import settings
+
     errors = []
     val = getattr(settings, "REVIEW_DEBOUNCE_MINUTES", None)
     if val is None:

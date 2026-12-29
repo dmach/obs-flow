@@ -1,9 +1,9 @@
 import fnmatch
+
+from core.models import Package, Project
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
-from django.conf import settings
-
-from core.models import Project, Package
 
 
 class ReviewScope(models.Model):
@@ -114,9 +114,9 @@ class ReviewConfigBase(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    Q(reviewer_user__isnull=False, reviewer_group__isnull=True, dynamic_role__isnull=True) |
-                    Q(reviewer_user__isnull=True, reviewer_group__isnull=False, dynamic_role__isnull=True) |
-                    Q(reviewer_user__isnull=True, reviewer_group__isnull=True, dynamic_role__isnull=False)
+                    Q(reviewer_user__isnull=False, reviewer_group__isnull=True, dynamic_role__isnull=True)
+                    | Q(reviewer_user__isnull=True, reviewer_group__isnull=False, dynamic_role__isnull=True)
+                    | Q(reviewer_user__isnull=True, reviewer_group__isnull=True, dynamic_role__isnull=False)
                 ),
                 name="%(class)s_reviewer_xor",
             )
@@ -142,7 +142,6 @@ class ReviewConfigBase(models.Model):
             if current.pk not in visited:
                 visited.add(current.pk)
                 stack.extend(current.depends_on.all())
-
 
 
 class ReviewConfig(ReviewConfigBase):
@@ -279,30 +278,30 @@ class BaseReview(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    Q(reviewer_user__isnull=False, reviewer_group__isnull=True, dynamic_role__isnull=True) |
-                    Q(reviewer_user__isnull=True, reviewer_group__isnull=False, dynamic_role__isnull=True) |
-                    Q(reviewer_user__isnull=True, reviewer_group__isnull=True, dynamic_role__isnull=False)
+                    Q(reviewer_user__isnull=False, reviewer_group__isnull=True, dynamic_role__isnull=True)
+                    | Q(reviewer_user__isnull=True, reviewer_group__isnull=False, dynamic_role__isnull=True)
+                    | Q(reviewer_user__isnull=True, reviewer_group__isnull=True, dynamic_role__isnull=False)
                 ),
                 name="%(class)s_reviewer_xor",
             ),
             models.CheckConstraint(
                 condition=(
-                    Q(state__in=["waiting", "pending"], actor__isnull=True) |
-                    ~Q(state__in=["waiting", "pending"], actor__isnull=True)
+                    Q(state__in=["waiting", "pending"], actor__isnull=True)
+                    | ~Q(state__in=["waiting", "pending"], actor__isnull=True)
                 ),
                 name="%(class)s_actor_state_check",
             ),
             models.CheckConstraint(
                 condition=(
-                    ~Q(state__in=["needinfo", "rejected", "overridden"]) |
-                    Q(state__in=["needinfo", "rejected", "overridden"], justification__isnull=False)
+                    ~Q(state__in=["needinfo", "rejected", "overridden"])
+                    | Q(state__in=["needinfo", "rejected", "overridden"], justification__isnull=False)
                 ),
                 name="%(class)s_justification_required",
             ),
             models.CheckConstraint(
                 condition=(
-                    Q(locked_by__isnull=True, locked_until__isnull=True) |
-                    Q(locked_by__isnull=False, locked_until__isnull=False)
+                    Q(locked_by__isnull=True, locked_until__isnull=True)
+                    | Q(locked_by__isnull=False, locked_until__isnull=False)
                 ),
                 name="%(class)s_lock_fields_check",
             ),
@@ -331,7 +330,9 @@ class BaseReview(models.Model):
         for dep in dependents:
             if dep.state == self.State.WAITING:
                 prereqs = dep.depends_on.all()
-                if prereqs.exists() and all(p.state in (self.State.ACCEPTED, self.State.OVERRIDDEN, self.State.SKIPPED) for p in prereqs):
+                if prereqs.exists() and all(
+                    p.state in (self.State.ACCEPTED, self.State.OVERRIDDEN, self.State.SKIPPED) for p in prereqs
+                ):
                     dep.state = self.State.PENDING
                     dep.save(update_fields=["state"])
                     unblocked.append(dep)

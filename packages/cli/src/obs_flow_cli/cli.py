@@ -28,6 +28,7 @@ def run() -> None:
     Entrypoint that runs the main CLI.
     """
     from requests.exceptions import HTTPError
+
     from .helpers import get_config
 
     try:

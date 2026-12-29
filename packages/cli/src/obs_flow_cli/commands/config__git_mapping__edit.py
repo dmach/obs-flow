@@ -20,7 +20,8 @@ def cli(
 
     from obs_flow_client import git_mapping_edit
     from obs_flow_common.messages import GitMappingEditRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.git_mapping import GitMappingRenderer
 
     req = GitMappingEditRequest(

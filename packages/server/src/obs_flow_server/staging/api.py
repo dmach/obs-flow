@@ -1,34 +1,33 @@
 import msgspec
+from accounts.helpers import get_authenticated_user
 from asgiref.sync import sync_to_async
+from core.models import Project
 from django.http import HttpResponseBadRequest
-
 from obs_flow_common.messages import (
-    StagingCreateRequest,
-    StagingEditRequest,
-    StagingReadyForReviewRequest,
-    StagingReadyForReviewResponse,
-    StagingConvertToDraftRequest,
-    StagingConvertToDraftResponse,
-    StagingMergeRequest,
-    StagingMergeResponse,
     StagingAddRequest,
     StagingAddResponse,
+    StagingConvertToDraftRequest,
+    StagingConvertToDraftResponse,
+    StagingCreateRequest,
+    StagingEditRequest,
+    StagingMergeRequest,
+    StagingMergeResponse,
+    StagingReadyForReviewRequest,
+    StagingReadyForReviewResponse,
     StagingRemoveRequest,
     StagingRemoveResponse,
-    StagingReviewShowRequest,
-    StagingReviewShowResponse,
     StagingReviewActionResponse,
     StagingReviewApproveRequest,
+    StagingReviewClearNeedInfoRequest,
     StagingReviewDeclineRequest,
     StagingReviewNeedInfoRequest,
-    StagingReviewClearNeedInfoRequest,
     StagingReviewReopenRequest,
+    StagingReviewShowRequest,
+    StagingReviewShowResponse,
 )
 from obs_flow_server.api import api
-
-from accounts.helpers import get_authenticated_user
-from core.models import Project
 from reviews.workflows import apply_review_action, clear_needinfo, parse_reviewer, review_to_detail
+
 from staging.models import StagingBatch, StagingReview
 from staging.workflows import (
     add_prs_to_batch,
@@ -69,6 +68,7 @@ async def create_staging_endpoint(payload: StagingCreateRequest, request):
             release_date=payload.release_date,
         )
         return msgspec.structs.asdict(detail)
+
     return await sync_to_async(do_create)()
 
 

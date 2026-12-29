@@ -1,14 +1,13 @@
 from unittest.mock import patch
-from click.testing import CliRunner
-import pytest
 
+from click.testing import CliRunner
 from obs_flow_cli.cli import main
 from obs_flow_common.messages import (
-    GitMappingDetail,
-    GitMappingListResponse,
     GitMappingAddResponse,
-    GitMappingRemoveResponse,
+    GitMappingDetail,
     GitMappingEditResponse,
+    GitMappingListResponse,
+    GitMappingRemoveResponse,
     ProjectDetail,
     ProjectListResponse,
     ProjectUpdateResponse,

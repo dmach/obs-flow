@@ -1,10 +1,10 @@
-from django.shortcuts import render, get_object_or_404
+from core.htmx import close_modal_and_refresh
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from bookmarks.models import Bookmark
-from core.htmx import close_modal_and_refresh
-from bookmarks.helpers import is_safe_url
+from django.shortcuts import get_object_or_404, render
 
+from bookmarks.helpers import is_safe_url
+from bookmarks.models import Bookmark
 
 
 @login_required

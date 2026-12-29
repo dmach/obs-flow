@@ -15,11 +15,10 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
-from django.urls import include, path
-
 import core.views as core_views
 import pull_requests.views as pr_views
 import staging.views as staging_views
+from django.urls import include, path
 
 urlpatterns = [
     path("", core_views.home, name="home"),
@@ -39,13 +38,27 @@ urlpatterns = [
     path("staging/", staging_views.staging_list, name="staging_list"),
     path("staging/<int:batch_id>/", staging_views.staging_detail, name="staging_detail"),
     path("staging/<int:batch_id>/draft-status/", staging_views.staging_draft_status, name="staging_draft_status"),
-    path("staging/<int:batch_id>/ready-for-review/", staging_views.staging_ready_for_review, name="staging_ready_for_review"),
+    path(
+        "staging/<int:batch_id>/ready-for-review/",
+        staging_views.staging_ready_for_review,
+        name="staging_ready_for_review",
+    ),
     path("staging/<int:batch_id>/cancel-timeout/", staging_views.staging_cancel_timeout, name="staging_cancel_timeout"),
-    path("staging/<int:batch_id>/convert-to-draft/", staging_views.staging_convert_to_draft, name="staging_convert_to_draft"),
+    path(
+        "staging/<int:batch_id>/convert-to-draft/",
+        staging_views.staging_convert_to_draft,
+        name="staging_convert_to_draft",
+    ),
     path("staging/<int:batch_id>/merge/", staging_views.staging_merge_action, name="staging_merge_action"),
     path("staging/bulk-merge/", staging_views.staging_bulk_merge, name="staging_bulk_merge"),
-    path("staging/ui/modal/check-merge/", staging_views.staging_ui_modal_check_merge, name="staging_ui_modal_check_merge"),
-    path("staging/ui/modal/execute-merge/", staging_views.staging_ui_modal_execute_merge, name="staging_ui_modal_execute_merge"),
+    path(
+        "staging/ui/modal/check-merge/", staging_views.staging_ui_modal_check_merge, name="staging_ui_modal_check_merge"
+    ),
+    path(
+        "staging/ui/modal/execute-merge/",
+        staging_views.staging_ui_modal_execute_merge,
+        name="staging_ui_modal_execute_merge",
+    ),
     path(
         "staging/<int:batch_id>/edit-date-form/<str:date_type>/",
         staging_views.staging_edit_date_form,

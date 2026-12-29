@@ -28,6 +28,6 @@ def merge_pull_request(owner: str, repo: str, number: int) -> None:
                 raise ValueError(f"Failed to merge PR #{number} in Gitea: status {response.status}")
     except urllib.error.HTTPError as e:
         error_msg = e.read().decode("utf-8")
-        raise ValueError(f"Failed to merge PR #{number} in Gitea: {error_msg}")
+        raise ValueError(f"Failed to merge PR #{number} in Gitea: {error_msg}") from e
     except Exception as e:
-        raise ValueError(f"Failed to merge PR #{number} in Gitea: {e}")
+        raise ValueError(f"Failed to merge PR #{number} in Gitea: {e}") from e

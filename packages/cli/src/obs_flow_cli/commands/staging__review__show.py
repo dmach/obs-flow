@@ -9,7 +9,8 @@ def cli(staging_id: int, reviewer: str | None) -> None:
 
     from obs_flow_client import staging_review_show
     from obs_flow_common.messages import StagingReviewShowRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review import ReviewRenderer
 
     req = StagingReviewShowRequest(

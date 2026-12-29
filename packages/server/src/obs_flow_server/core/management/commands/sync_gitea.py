@@ -6,10 +6,9 @@ from pathlib import PurePath
 
 import requests
 import yaml
+from core.models import GitMapping, Package, Project
 from django.core.management.base import BaseCommand
 from django.db import transaction
-
-from core.models import Project, Package, GitMapping
 
 
 class Command(BaseCommand):

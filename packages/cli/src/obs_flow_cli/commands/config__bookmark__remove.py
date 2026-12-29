@@ -8,6 +8,7 @@ def cli(name: str) -> None:
 
     from obs_flow_client import bookmark_remove
     from obs_flow_common.messages import BookmarkRemoveRequest
+
     from ..helpers import get_connection
 
     req = BookmarkRemoveRequest(name=name)

@@ -43,4 +43,3 @@ def project_update(conn: Connection, req: ProjectUpdateRequest) -> ProjectUpdate
     serialized_data = msgspec.json.encode(req)
     response_bytes = conn.post("/api/v1/project/update", data=serialized_data)
     return msgspec.json.decode(response_bytes, type=ProjectUpdateResponse)
-

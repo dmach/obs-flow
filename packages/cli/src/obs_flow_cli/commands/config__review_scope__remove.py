@@ -8,6 +8,7 @@ def cli(name: str) -> None:
 
     from obs_flow_client import review_scope_remove
     from obs_flow_common.messages import ReviewScopeRemoveRequest
+
     from ..helpers import get_connection
 
     req = ReviewScopeRemoveRequest(name=name)

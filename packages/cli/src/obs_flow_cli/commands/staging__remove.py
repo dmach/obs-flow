@@ -11,7 +11,8 @@ def cli(staging_id: int, pull_request_ids: tuple[str, ...]) -> None:
 
     from obs_flow_client import staging_remove
     from obs_flow_common.messages import StagingRemoveRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.staging import StagingRenderer
 
     req = StagingRemoveRequest(

@@ -1,5 +1,6 @@
 from django import forms
 
+
 class GitMappingFilterForm(forms.Form):
     owner = forms.CharField(required=False, max_length=255)
     owner_exact = forms.BooleanField(required=False, label="Exact")
@@ -18,9 +19,9 @@ class GitMappingFilterForm(forms.Form):
 
     def s_fields(self):
         return [
-            (self['owner'], self['owner_exact']),
-            (self['repo'], self['repo_exact']),
-            (self['branch'], self['branch_exact']),
-            (self['project'], self['project_exact']),
-            (self['package'], self['package_exact']),
+            (self["owner"], self["owner_exact"]),
+            (self["repo"], self["repo_exact"]),
+            (self["branch"], self["branch_exact"]),
+            (self["project"], self["project_exact"]),
+            (self["package"], self["package_exact"]),
         ]

@@ -12,7 +12,8 @@ def cli(staging_id: int, message: str, reviewer: str | None, all_reviews: bool, 
 
     from obs_flow_client import staging_review_clear_needinfo
     from obs_flow_common.messages import StagingReviewClearNeedInfoRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review import ReviewRenderer
 
     if not message.strip():

@@ -1,9 +1,11 @@
+import hashlib
 import secrets
 import string
-import hashlib
+
 from django.utils import timezone
-from accounts.models import User, Token
 from obs_flow_common.messages.core import UserDTO
+
+from accounts.models import Token, User
 
 
 def build_user_dto(user: User) -> UserDTO:
@@ -64,8 +66,8 @@ def get_authenticated_user(request) -> User:
             token.last_used_at = timezone.now()
             token.save(update_fields=["last_used_at"])
             return token.user
-        except Token.DoesNotExist:
-            raise ValueError("Invalid or expired token.")
+        except Token.DoesNotExist as e:
+            raise ValueError("Invalid or expired token.") from e
 
     if hasattr(request, "user") and request.user and request.user.is_authenticated:
         return request.user

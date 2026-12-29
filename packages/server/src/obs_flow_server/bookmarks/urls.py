@@ -1,4 +1,5 @@
 from django.urls import path
+
 import bookmarks.views as views
 
 urlpatterns = [

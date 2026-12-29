@@ -5,9 +5,12 @@ with the OBS Flow server using connection pooling via requests.Session.
 """
 
 from types import TracebackType
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import requests
+
+if TYPE_CHECKING:
+    from obs_flow_client.config import ConnectionConfig
 
 
 class Connection:
@@ -37,6 +40,7 @@ class Connection:
         if config is None:
             if base_url is None:
                 from obs_flow_client.config import load_connection_config
+
                 config = load_connection_config()
             else:
                 config = ConnectionConfig(url=base_url, token=token)
@@ -49,10 +53,12 @@ class Connection:
         self.base_url = config.url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
-        self.session.headers.update({
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        })
+        self.session.headers.update(
+            {
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            }
+        )
         if config.token:
             self.session.headers["Authorization"] = f"Bearer {config.token}"
 

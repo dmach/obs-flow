@@ -1,8 +1,7 @@
+from core.models import Project
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
-from django.conf import settings
-
-from core.models import Project
 from pull_requests.models import PullRequestRevision
 from reviews.models import BaseReview
 

@@ -14,17 +14,16 @@ from obs_flow_common.messages import (
     PRReviewReopenRequest,
     PRReviewShowRequest,
     PRReviewShowResponse,
-    ReviewConfigDTO,
     ReviewConfigAddRequest,
-    ReviewConfigRemoveRequest,
-    ReviewConfigListRequest,
     ReviewConfigAddResponse,
-    ReviewConfigRemoveResponse,
+    ReviewConfigListRequest,
     ReviewConfigListResponse,
-    ReviewScopeListRequest,
-    ReviewScopeListResponse,
+    ReviewConfigRemoveRequest,
+    ReviewConfigRemoveResponse,
     ReviewScopeAddRequest,
     ReviewScopeAddResponse,
+    ReviewScopeListRequest,
+    ReviewScopeListResponse,
     ReviewScopeRemoveRequest,
     ReviewScopeRemoveResponse,
     ReviewScopeUpdateRequest,
@@ -83,9 +82,7 @@ def pr_review_needinfo(conn: Connection, req: PRReviewNeedInfoRequest) -> PRRevi
     return msgspec.json.decode(response_bytes, type=PRReviewActionResponse)
 
 
-def pr_review_clear_needinfo(
-    conn: Connection, req: PRReviewClearNeedInfoRequest
-) -> PRReviewShowResponse:
+def pr_review_clear_needinfo(conn: Connection, req: PRReviewClearNeedInfoRequest) -> PRReviewShowResponse:
     """Clears needinfo state on a pull request."""
     serialized_data = msgspec.json.encode(req)
     response_bytes = conn.post("/api/v1/pr_review/clear_needinfo", data=serialized_data)

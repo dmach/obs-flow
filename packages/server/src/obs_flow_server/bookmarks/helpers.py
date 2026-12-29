@@ -1,5 +1,6 @@
 import urllib.parse
 
+
 def is_safe_url(url: str) -> bool:
     """
     Validates that a URL is safe to be used as a bookmark.

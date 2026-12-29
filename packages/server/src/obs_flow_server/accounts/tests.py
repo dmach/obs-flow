@@ -8,11 +8,7 @@ from .models import Group, Token, User
 
 class UserModelTests(TestCase):
     def test_user_creation_with_local_account(self):
-        user = User.objects.create_user(
-            username="TestUser",
-            password="password123",
-            is_local_account=True
-        )
+        user = User.objects.create_user(username="TestUser", password="password123", is_local_account=True)
         self.assertTrue(user.is_local_account)
         self.assertIsNone(user.oidc_sub)
         self.assertEqual(user.username_lower, "testuser")
@@ -20,11 +16,7 @@ class UserModelTests(TestCase):
         self.assertIsNotNone(user.password)
 
     def test_user_creation_external_account(self):
-        user = User.objects.create_user(
-            username="ExtUser",
-            is_local_account=False,
-            oidc_sub="auth0|123456"
-        )
+        user = User.objects.create_user(username="ExtUser", is_local_account=False, oidc_sub="auth0|123456")
         self.assertFalse(user.is_local_account)
         self.assertEqual(user.oidc_sub, "auth0|123456")
         self.assertEqual(user.username_lower, "extuser")
@@ -33,11 +25,7 @@ class UserModelTests(TestCase):
 
     def test_external_account_cannot_have_password(self):
         with self.assertRaises(IntegrityError):
-            User.objects.create_user(
-                username="ExtUserWithPass",
-                password="password123",
-                is_local_account=False
-            )
+            User.objects.create_user(username="ExtUserWithPass", password="password123", is_local_account=False)
 
     def test_username_lower_is_automatic(self):
         user = User.objects.create_user(username="CamelCaseUser", is_local_account=False)
@@ -73,11 +61,7 @@ class GroupModelTests(TestCase):
 
 class AuthViewsTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username="testuser",
-            password="password123",
-            is_local_account=True
-        )
+        self.user = User.objects.create_user(username="testuser", password="password123", is_local_account=True)
 
     @override_settings(AUTH_LOCAL_ENABLED=True, AUTH_OIDC_ENABLED=False)
     def test_login_modal_local_only(self):
@@ -120,11 +104,9 @@ class AuthViewsTests(TestCase):
 
     def test_successful_login_and_logout(self):
         # Login
-        response = self.client.post(reverse("login"), {
-            "username": "testuser",
-            "password": "password123",
-            "next": "/git-mappings/"
-        })
+        response = self.client.post(
+            reverse("login"), {"username": "testuser", "password": "password123", "next": "/git-mappings/"}
+        )
         self.assertRedirects(response, "/git-mappings/")
 
         # Logout
@@ -141,10 +123,13 @@ class AuthViewsTests(TestCase):
 
     def test_default_login_redirects_to_home(self):
         # Login without next parameter
-        response = self.client.post(reverse("login"), {
-            "username": "testuser",
-            "password": "password123",
-        })
+        response = self.client.post(
+            reverse("login"),
+            {
+                "username": "testuser",
+                "password": "password123",
+            },
+        )
         self.assertRedirects(response, "/")
 
     def test_login_links_contain_next_parameter(self):
@@ -156,27 +141,26 @@ class AuthViewsTests(TestCase):
 
     def test_local_login_with_external_user_does_not_crash(self):
         # Create external user (password is None)
-        User.objects.create_user(
-            username="extuser",
-            is_local_account=False,
-            oidc_sub="auth0|123456"
-        )
+        User.objects.create_user(username="extuser", is_local_account=False, oidc_sub="auth0|123456")
         # Attempt local login with external user's username
-        response = self.client.post(reverse("login"), {
-            "username": "extuser",
-            "password": "somepassword",
-        })
+        response = self.client.post(
+            reverse("login"),
+            {
+                "username": "extuser",
+                "password": "somepassword",
+            },
+        )
         self.assertEqual(response.status_code, 200)
-        self.assertFormError(response.context["form"], None, "Please enter a correct username and password. Note that both fields may be case-sensitive.")
+        self.assertFormError(
+            response.context["form"],
+            None,
+            "Please enter a correct username and password. Note that both fields may be case-sensitive.",
+        )
 
 
 class TokenTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username="tokenuser",
-            password="password123",
-            is_local_account=True
-        )
+        self.user = User.objects.create_user(username="tokenuser", password="password123", is_local_account=True)
         # Ensure admin user exists for fallback test
         User.objects.get_or_create(username="admin", defaults={"is_local_account": True})
 
@@ -196,10 +180,13 @@ class TokenTests(TestCase):
         self.assertContains(response, "You don't have any active personal access tokens yet.")
 
         # 2. Create a new token
-        response = self.client.post(reverse("token_list"), {
-            "action": "create",
-            "description": "My Test Token",
-        })
+        response = self.client.post(
+            reverse("token_list"),
+            {
+                "action": "create",
+                "description": "My Test Token",
+            },
+        )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Token Generated Successfully!")
         self.assertContains(response, "My Test Token")
@@ -216,10 +203,13 @@ class TokenTests(TestCase):
         self.assertContains(response, f"flow-...{token.last_eight}")
 
         # 4. Revoke the token
-        response = self.client.post(reverse("token_list"), {
-            "action": "delete",
-            "token_id": token.id,
-        })
+        response = self.client.post(
+            reverse("token_list"),
+            {
+                "action": "delete",
+                "token_id": token.id,
+            },
+        )
         self.assertRedirects(response, reverse("token_list"))
         self.assertFalse(Token.objects.filter(user=self.user).exists())
 
@@ -257,11 +247,7 @@ class TokenTests(TestCase):
 
 class UserPreferencesTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username="prefuser",
-            password="password123",
-            is_local_account=True
-        )
+        self.user = User.objects.create_user(username="prefuser", password="password123", is_local_account=True)
 
     def test_default_preferences(self):
         # Accessing properties should return defaults if no preferences object exists
@@ -277,6 +263,7 @@ class UserPreferencesTests(TestCase):
         self.assertTemplateUsed(response, "accounts/preferences.html")
 
         from accounts.models import UserPreferences
+
         self.assertTrue(UserPreferences.objects.filter(user=self.user).exists())
         prefs = UserPreferences.objects.get(user=self.user)
         self.assertEqual(prefs.theme, "auto")
@@ -284,11 +271,14 @@ class UserPreferencesTests(TestCase):
         self.assertEqual(prefs.page_size, 100)
 
         # POST valid preferences update
-        response = self.client.post(reverse("preferences"), {
-            "theme": "dark",
-            "font_size": 16,
-            "page_size": 200,
-        })
+        response = self.client.post(
+            reverse("preferences"),
+            {
+                "theme": "dark",
+                "font_size": 16,
+                "page_size": 200,
+            },
+        )
         self.assertRedirects(response, reverse("preferences"))
 
         prefs.refresh_from_db()
@@ -303,38 +293,49 @@ class UserPreferencesTests(TestCase):
         self.client.login(username="prefuser", password="password123")
 
         # POST invalid font size (too small)
-        response = self.client.post(reverse("preferences"), {
-            "theme": "light",
-            "font_size": 10,
-            "page_size": 100,
-        })
+        response = self.client.post(
+            reverse("preferences"),
+            {
+                "theme": "light",
+                "font_size": 10,
+                "page_size": 100,
+            },
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "font_size", "Font size must be between 12 and 20.")
 
         # POST invalid font size (too large)
-        response = self.client.post(reverse("preferences"), {
-            "theme": "light",
-            "font_size": 22,
-            "page_size": 100,
-        })
+        response = self.client.post(
+            reverse("preferences"),
+            {
+                "theme": "light",
+                "font_size": 22,
+                "page_size": 100,
+            },
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "font_size", "Font size must be between 12 and 20.")
 
         # POST invalid page size (too small)
-        response = self.client.post(reverse("preferences"), {
-            "theme": "light",
-            "font_size": 14,
-            "page_size": 50,
-        })
+        response = self.client.post(
+            reverse("preferences"),
+            {
+                "theme": "light",
+                "font_size": 14,
+                "page_size": 50,
+            },
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "page_size", "Page size must be between 100 and 1000.")
 
         # POST invalid page size (too large)
-        response = self.client.post(reverse("preferences"), {
-            "theme": "light",
-            "font_size": 14,
-            "page_size": 2000,
-        })
+        response = self.client.post(
+            reverse("preferences"),
+            {
+                "theme": "light",
+                "font_size": 14,
+                "page_size": 2000,
+            },
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "page_size", "Page size must be between 100 and 1000.")
-

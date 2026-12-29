@@ -1,9 +1,11 @@
 import msgspec
+
 from obs_flow_common.messages.core import UserDTO
 
 
 class ReviewerDataBase(msgspec.Struct, tag=True):
     """Base class for reviewer details."""
+
     pass
 
 
@@ -25,6 +27,7 @@ ReviewerDTO = PersonReviewerDTO | GroupReviewerDTO | DynamicRoleReviewerDTO
 
 class ReviewDetail(msgspec.Struct):
     """Details of an individual review."""
+
     reviewer: ReviewerDTO
     state: str
     actor: UserDTO | None = None
@@ -36,6 +39,7 @@ class ReviewDetail(msgspec.Struct):
 
 class ReviewScopeDTO(msgspec.Struct):
     """DTO representing a globally-defined review scope."""
+
     name: str
     include_globs: list[str]
     exclude_globs: list[str]
@@ -43,11 +47,13 @@ class ReviewScopeDTO(msgspec.Struct):
 
 class ReviewScopeListRequest(msgspec.Struct):
     """Request payload to list all review scopes."""
+
     pass
 
 
 class ReviewScopeListResponse(msgspec.Struct):
     """Response payload containing the list of review scopes."""
+
     scopes: list[ReviewScopeDTO]
 
 
@@ -60,6 +66,7 @@ class ReviewScopeAddRequest(msgspec.Struct):
         include_globs: Glob patterns; a file is in-scope if it matches at least one.
         exclude_globs: Glob patterns; a file is out-of-scope if it matches any.
     """
+
     name: str
     include_globs: list[str]
     exclude_globs: list[str] = []
@@ -67,6 +74,7 @@ class ReviewScopeAddRequest(msgspec.Struct):
 
 class ReviewScopeAddResponse(msgspec.Struct):
     """Response payload for adding a review scope."""
+
     scope: ReviewScopeDTO
 
 
@@ -77,11 +85,13 @@ class ReviewScopeRemoveRequest(msgspec.Struct):
     Attributes:
         name: The name of the scope to remove.
     """
+
     name: str
 
 
 class ReviewScopeRemoveResponse(msgspec.Struct):
     """Response payload for removing a review scope."""
+
     success: bool
 
 
@@ -94,6 +104,7 @@ class ReviewScopeUpdateRequest(msgspec.Struct):
         include_globs: New include globs (replaces existing). Optional.
         exclude_globs: New exclude globs (replaces existing). Optional.
     """
+
     name: str
     include_globs: list[str] | None = None
     exclude_globs: list[str] | None = None
@@ -101,6 +112,7 @@ class ReviewScopeUpdateRequest(msgspec.Struct):
 
 class ReviewScopeUpdateResponse(msgspec.Struct):
     """Response payload for updating a review scope."""
+
     scope: ReviewScopeDTO
 
 
@@ -116,6 +128,7 @@ class ReviewConfigDTO(msgspec.Struct):
         depends_on: List of reviewer details this configuration depends on.
         scope: The name of the review scope.
     """
+
     id: int
     project: str
     type: str
@@ -135,6 +148,7 @@ class ReviewConfigAddRequest(msgspec.Struct):
         depends_on: List of reviewer identifiers this configuration depends on.
         scope: The name of the review scope (required; callers must always specify it).
     """
+
     project: str
     type: str
     reviewer: str
@@ -151,6 +165,7 @@ class ReviewConfigRemoveRequest(msgspec.Struct):
         type: The type of configuration (project, package, staging).
         reviewer: Reviewer identifier to remove by reviewer name.
     """
+
     project: str
     type: str
     reviewer: str
@@ -164,6 +179,7 @@ class ReviewConfigListRequest(msgspec.Struct):
         project: The name of the project.
         type: Optional type to filter configurations (project, package, staging).
     """
+
     project: str
     type: str | None = None
 
@@ -172,6 +188,7 @@ class ReviewConfigAddResponse(msgspec.Struct):
     """
     Response payload for adding a review configuration.
     """
+
     data: ReviewConfigDTO
 
 
@@ -179,6 +196,7 @@ class ReviewConfigRemoveResponse(msgspec.Struct):
     """
     Response payload for removing a review configuration.
     """
+
     data: ReviewConfigDTO
 
 
@@ -186,4 +204,5 @@ class ReviewConfigListResponse(msgspec.Struct):
     """
     Response payload containing the list of review configurations.
     """
+
     data: list[ReviewConfigDTO]

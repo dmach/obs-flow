@@ -1,5 +1,6 @@
 from django import forms
 
+
 class StagingBatchFilterForm(forms.Form):
     target_owner = forms.CharField(required=False, max_length=255)
     target_owner_exact = forms.BooleanField(required=False, label="Exact")
@@ -33,26 +34,26 @@ class StagingBatchFilterForm(forms.Form):
 
     def target_fields(self):
         return [
-            (self['target_owner'], self['target_owner_exact']),
-            (self['target_branch'], self['target_branch_exact']),
+            (self["target_owner"], self["target_owner_exact"]),
+            (self["target_branch"], self["target_branch_exact"]),
         ]
 
     def pr_fields(self):
         return [
-            (self['pr_title'], self['pr_title_exact']),
-            (self['pr_author'], self['pr_author_exact']),
+            (self["pr_title"], self["pr_title_exact"]),
+            (self["pr_author"], self["pr_author_exact"]),
         ]
 
     def pr_source_fields(self):
         return [
-            (self['pr_source_owner'], self['pr_source_owner_exact']),
-            (self['pr_source_repo'], self['pr_source_repo_exact']),
-            (self['pr_source_branch'], self['pr_source_branch_exact']),
+            (self["pr_source_owner"], self["pr_source_owner_exact"]),
+            (self["pr_source_repo"], self["pr_source_repo_exact"]),
+            (self["pr_source_branch"], self["pr_source_branch_exact"]),
         ]
 
     def pr_target_fields(self):
         return [
-            (self['pr_target_owner'], self['pr_target_owner_exact']),
-            (self['pr_target_repo'], self['pr_target_repo_exact']),
-            (self['pr_target_branch'], self['pr_target_branch_exact']),
+            (self["pr_target_owner"], self["pr_target_owner_exact"]),
+            (self["pr_target_repo"], self["pr_target_repo_exact"]),
+            (self["pr_target_branch"], self["pr_target_branch_exact"]),
         ]

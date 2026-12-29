@@ -23,7 +23,7 @@ def load_raw_config() -> dict[str, Any]:
         try:
             return tomllib.load(f)
         except Exception as e:
-            raise ValueError(f"Failed to parse config file '{config_path}': {e}")
+            raise ValueError(f"Failed to parse config file '{config_path}': {e}") from e
 
 
 def load_connection_config(

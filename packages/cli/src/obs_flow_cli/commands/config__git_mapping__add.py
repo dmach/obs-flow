@@ -18,7 +18,8 @@ def cli(owner: str, repo: str, branch: str, project: str | None, package: str | 
 
     from obs_flow_client import git_mapping_add
     from obs_flow_common.messages import GitMappingAddRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.git_mapping import GitMappingRenderer
 
     req = GitMappingAddRequest(

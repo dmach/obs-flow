@@ -1,23 +1,23 @@
 import msgspec
+from accounts.helpers import get_authenticated_user
 from asgiref.sync import sync_to_async
 from django.db import transaction
 from django.db.models import Q
-
 from obs_flow_common.messages import (
-    BookmarkDTO,
-    BookmarkListRequest,
-    BookmarkListResponse,
     BookmarkAddRequest,
     BookmarkAddResponse,
-    BookmarkRemoveRequest,
-    BookmarkRemoveResponse,
+    BookmarkDTO,
     BookmarkImportRequest,
     BookmarkImportResponse,
+    BookmarkListRequest,
+    BookmarkListResponse,
+    BookmarkRemoveRequest,
+    BookmarkRemoveResponse,
 )
 from obs_flow_server.api import api
-from bookmarks.models import Bookmark
+
 from bookmarks.helpers import is_safe_url
-from accounts.helpers import get_authenticated_user
+from bookmarks.models import Bookmark
 
 
 @api.post("/api/v1/bookmark/list")
@@ -38,6 +38,7 @@ async def list_bookmarks(payload: BookmarkListRequest, request):
         dtos = [BookmarkDTO(id=b.id, name=b.name, url=b.url) for b in qs]
         res = BookmarkListResponse(bookmarks=dtos)
         return msgspec.structs.asdict(res)
+
     return await sync_to_async(do_list)()
 
 
@@ -63,6 +64,7 @@ async def add_bookmark(payload: BookmarkAddRequest, request):
             dto = BookmarkDTO(id=bookmark.id, name=bookmark.name, url=bookmark.url)
             res = BookmarkAddResponse(bookmark=dto)
             return msgspec.structs.asdict(res)
+
     return await sync_to_async(do_add)()
 
 
@@ -80,6 +82,7 @@ async def remove_bookmark(payload: BookmarkRemoveRequest, request):
 
             res = BookmarkRemoveResponse(success=success)
             return msgspec.structs.asdict(res)
+
     return await sync_to_async(do_remove)()
 
 
@@ -105,7 +108,9 @@ async def import_bookmarks(payload: BookmarkImportRequest, request):
                 bookmark = Bookmark.objects.filter(user=user, name=name).first()
                 if bookmark:
                     if not payload.force:
-                        raise ValueError(f"Conflict: Bookmark with name '{name}' already exists. Use --force to overwrite.")
+                        raise ValueError(
+                            f"Conflict: Bookmark with name '{name}' already exists. Use --force to overwrite."
+                        )
                     bookmark.url = url
                     bookmark.save()
                     updated_count += 1
@@ -115,4 +120,5 @@ async def import_bookmarks(payload: BookmarkImportRequest, request):
 
             res = BookmarkImportResponse(imported_count=imported_count, updated_count=updated_count)
             return msgspec.structs.asdict(res)
+
     return await sync_to_async(do_import)()

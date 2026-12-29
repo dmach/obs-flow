@@ -1,20 +1,20 @@
 import msgspec
 from asgiref.sync import sync_to_async
+from core.models import Project
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
-
 from obs_flow_common.messages.reviews import (
     ReviewConfigAddRequest,
-    ReviewConfigRemoveRequest,
-    ReviewConfigListRequest,
     ReviewConfigAddResponse,
-    ReviewConfigRemoveResponse,
+    ReviewConfigListRequest,
     ReviewConfigListResponse,
+    ReviewConfigRemoveRequest,
+    ReviewConfigRemoveResponse,
+    ReviewScopeAddRequest,
+    ReviewScopeAddResponse,
     ReviewScopeDTO,
     ReviewScopeListRequest,
     ReviewScopeListResponse,
-    ReviewScopeAddRequest,
-    ReviewScopeAddResponse,
     ReviewScopeRemoveRequest,
     ReviewScopeRemoveResponse,
     ReviewScopeUpdateRequest,
@@ -22,7 +22,6 @@ from obs_flow_common.messages.reviews import (
 )
 from obs_flow_server.api import api
 
-from core.models import Project
 from reviews.models import ReviewConfig, ReviewScope
 from reviews.workflows import build_review_config_dto, get_review_config, parse_reviewer
 
@@ -56,7 +55,9 @@ def add_review_config_endpoint(payload: ReviewConfigAddRequest):
         )
 
         if not created:
-            raise ValueError(f"Review configuration for reviewer '{payload.reviewer}' with type '{payload.type}' already exists.")
+            raise ValueError(
+                f"Review configuration for reviewer '{payload.reviewer}' with type '{payload.type}' already exists."
+            )
 
         # Resolve depends_on
         resolved_dependencies = []
@@ -156,8 +157,8 @@ def add_review_scope(payload: ReviewScopeAddRequest):
             include_globs=list(payload.include_globs),
             exclude_globs=list(payload.exclude_globs or []),
         )
-    except IntegrityError:
-        raise ValueError(f"A review scope named '{name}' already exists.")
+    except IntegrityError as e:
+        raise ValueError(f"A review scope named '{name}' already exists.") from e
 
     res = ReviewScopeAddResponse(scope=build_review_scope_dto(scope))
     return msgspec.structs.asdict(res)
@@ -170,8 +171,8 @@ def update_review_scope(payload: ReviewScopeUpdateRequest):
     """Updates an existing review scope's globs. The name is the identifier; rename is not supported."""
     try:
         scope = ReviewScope.objects.get(name=payload.name)
-    except ReviewScope.DoesNotExist:
-        raise ValueError(f"Review scope '{payload.name}' does not exist.")
+    except ReviewScope.DoesNotExist as e:
+        raise ValueError(f"Review scope '{payload.name}' does not exist.") from e
 
     if payload.include_globs is None and payload.exclude_globs is None:
         raise ValueError("Provide at least one of include_globs or exclude_globs to update.")
@@ -201,10 +202,9 @@ def remove_review_scope(payload: ReviewScopeRemoveRequest):
 
     try:
         scope.delete()  # raises ValueError for reserved scopes; ProtectedError if referenced
-    except ProtectedError:
+    except ProtectedError as e:
         raise ValueError(
-            f"Review scope '{payload.name}' is referenced by existing review configs or reviews "
-            "and cannot be removed."
-        )
+            f"Review scope '{payload.name}' is referenced by existing review configs or reviews and cannot be removed."
+        ) from e
 
     return msgspec.structs.asdict(ReviewScopeRemoveResponse(success=True))

@@ -3,14 +3,14 @@
 Provides programmatic access to the OBS Flow API.
 """
 
-from obs_flow_client.connection import Connection, create_connection
-from obs_flow_client.config import ConnectionConfig, load_connection_config, load_raw_config
 from obs_flow_client.bookmarks import (
     bookmark_add,
     bookmark_import,
     bookmark_list,
     bookmark_remove,
 )
+from obs_flow_client.config import ConnectionConfig, load_connection_config, load_raw_config
+from obs_flow_client.connection import Connection, create_connection
 from obs_flow_client.git_mapping import (
     git_mapping_add,
     git_mapping_edit,

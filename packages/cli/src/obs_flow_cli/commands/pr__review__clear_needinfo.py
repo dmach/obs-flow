@@ -14,7 +14,8 @@ def cli(pull_request_id: str, message: str, reviewer: str | None, all_reviews: b
 
     from obs_flow_client import pr_review_clear_needinfo
     from obs_flow_common.messages import PRReviewClearNeedInfoRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review import ReviewRenderer
 
     if not message.strip():

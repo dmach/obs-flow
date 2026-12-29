@@ -6,14 +6,14 @@ endpoints for managing git mappings.
 
 import msgspec
 from obs_flow_common.messages import (
-    GitMappingListRequest,
-    GitMappingListResponse,
     GitMappingAddRequest,
     GitMappingAddResponse,
-    GitMappingRemoveRequest,
-    GitMappingRemoveResponse,
     GitMappingEditRequest,
     GitMappingEditResponse,
+    GitMappingListRequest,
+    GitMappingListResponse,
+    GitMappingRemoveRequest,
+    GitMappingRemoveResponse,
 )
 
 from obs_flow_client.connection import Connection

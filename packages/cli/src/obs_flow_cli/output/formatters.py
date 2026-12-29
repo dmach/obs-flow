@@ -1,9 +1,9 @@
 from obs_flow_common.messages import (
-    UserDTO,
-    ReviewerDTO,
-    PersonReviewerDTO,
-    GroupReviewerDTO,
     DynamicRoleReviewerDTO,
+    GroupReviewerDTO,
+    PersonReviewerDTO,
+    ReviewerDTO,
+    UserDTO,
 )
 
 
@@ -13,7 +13,7 @@ def format_user_dto(user: UserDTO) -> str:
         parts.append(user.full_name)
     if user.email:
         parts.append(f"<{user.email}>")
-    
+
     if parts:
         return f"{user.username} ({' '.join(parts)})"
     return user.username

@@ -13,7 +13,8 @@ def cli(pull_request_id: str, message: str, reviewer: str, override: bool) -> No
 
     from obs_flow_client import pr_review_reopen
     from obs_flow_common.messages import PRReviewReopenRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review import ReviewRenderer
 
     if not message.strip():

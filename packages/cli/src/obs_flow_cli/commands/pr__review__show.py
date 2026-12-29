@@ -11,7 +11,8 @@ def cli(pull_request_id: str, reviewer: str | None) -> None:
 
     from obs_flow_client import pr_review_show
     from obs_flow_common.messages import PRReviewShowRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review import ReviewRenderer
 
     req = PRReviewShowRequest(

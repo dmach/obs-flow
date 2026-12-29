@@ -9,7 +9,8 @@ def cli(name: str, url: str) -> None:
 
     from obs_flow_client import bookmark_add
     from obs_flow_common.messages import BookmarkAddRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.bookmark import BookmarkRenderer
 
     req = BookmarkAddRequest(name=name, url=url)

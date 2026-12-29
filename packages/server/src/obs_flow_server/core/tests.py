@@ -1,9 +1,10 @@
 import json
+
 from django.test import TestCase, TransactionTestCase
 from django_bolt.testing import TestClient
-
-from core.models import Project, Package, GitMapping
 from obs_flow_server.api import api
+
+from core.models import GitMapping, Package, Project
 
 
 class TestGitMappingAPI(TransactionTestCase):
@@ -63,14 +64,10 @@ class TestGitMappingAPI(TransactionTestCase):
         self.assertTrue(GitMapping.objects.filter(owner="openSUSE", repo="osc", branch="master").exists())
 
     def test_git_mapping_target_project_property(self):
-        mapping_proj = GitMapping.objects.create(
-            owner="openSUSE", repo="repo1", branch="main", project=self.project
-        )
+        mapping_proj = GitMapping.objects.create(owner="openSUSE", repo="repo1", branch="main", project=self.project)
         self.assertEqual(mapping_proj.target_project, self.project)
 
-        mapping_pkg = GitMapping.objects.create(
-            owner="openSUSE", repo="repo2", branch="main", package=self.package
-        )
+        mapping_pkg = GitMapping.objects.create(owner="openSUSE", repo="repo2", branch="main", package=self.package)
         self.assertEqual(mapping_pkg.target_project, self.project)
 
     def test_add_git_mapping_package_missing_project(self):
@@ -155,6 +152,7 @@ class TestSyncGiteaCommand(TransactionTestCase):
     def test_save_to_db_preserves_pull_requests(self):
         from accounts.models import User
         from pull_requests.models import PullRequest
+
         from core.management.commands.sync_gitea import Command
 
         user = User.objects.create(username="testuser", username_lower="testuser")
@@ -162,9 +160,7 @@ class TestSyncGiteaCommand(TransactionTestCase):
         project2 = Project.objects.create(name="proj2")
 
         # Create a GitMapping for proj1
-        mapping = GitMapping.objects.create(
-            owner="org", repo="repo", branch="main", project=project1
-        )
+        mapping = GitMapping.objects.create(owner="org", repo="repo", branch="main", project=project1)
 
         # Create a PR for this mapping
         PullRequest.objects.create(
@@ -198,6 +194,7 @@ class TestSyncGiteaCommand(TransactionTestCase):
     def test_save_to_db_preserves_pull_requests_package(self):
         from accounts.models import User
         from pull_requests.models import PullRequest
+
         from core.management.commands.sync_gitea import Command
 
         user = User.objects.create(username="testuser", username_lower="testuser")
@@ -206,9 +203,7 @@ class TestSyncGiteaCommand(TransactionTestCase):
         package2 = Package.objects.create(project=project, name="pkg2")
 
         # Create a GitMapping for pkg1
-        mapping = GitMapping.objects.create(
-            owner="org", repo="repo", branch="main", package=package1
-        )
+        mapping = GitMapping.objects.create(owner="org", repo="repo", branch="main", package=package1)
 
         # Create a PR for this mapping
         PullRequest.objects.create(
@@ -243,8 +238,8 @@ class TestSyncGiteaCommand(TransactionTestCase):
 class TestGitMappingViews(TransactionTestCase):
     def test_git_mapping_list_filtering_and_pagination(self):
         """Verify that the git mapping list page correctly filters and paginates git mappings."""
-        from django.test import Client
         from accounts.models import User, UserPreferences
+        from django.test import Client
 
         # Create a user with page_size=200 and log them in
         user = User.objects.create_user(username="testuser", password="password123", is_local_account=True)
@@ -256,7 +251,7 @@ class TestGitMappingViews(TransactionTestCase):
                 owner="suse" if i % 2 == 0 else "openSUSE",
                 repo=f"repo-{i}",
                 branch=f"branch-{i}",
-                project=Project.objects.create(name=f"proj-{i}")
+                project=Project.objects.create(name=f"proj-{i}"),
             )
 
         client = Client()
@@ -316,6 +311,7 @@ class TestGitMappingViews(TransactionTestCase):
 class FingerprintTests(TestCase):
     def test_base_payload_sorting_and_omission(self):
         import hashlib
+
         from core.fingerprint import BasePayload
 
         class DummyPayload(BasePayload):
@@ -399,8 +395,9 @@ class TestProjectDebounceSetting(TestCase):
             self.assertEqual(proj_zero.effective_review_debounce_minutes, 0)
 
     def test_system_check_validation(self):
-        from core.apps import check_review_debounce_setting
         from django.test import override_settings
+
+        from core.apps import check_review_debounce_setting
 
         # Valid setting
         with override_settings(REVIEW_DEBOUNCE_MINUTES=15):

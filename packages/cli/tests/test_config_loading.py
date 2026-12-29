@@ -1,10 +1,10 @@
 import os
 import tempfile
 from unittest.mock import patch
-import click
-from click.testing import CliRunner
-import pytest
 
+import click
+import pytest
+from click.testing import CliRunner
 from obs_flow_cli.helpers import get_config, get_connection
 
 

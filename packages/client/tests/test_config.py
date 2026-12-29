@@ -1,9 +1,9 @@
 import os
 import tempfile
 from unittest.mock import patch
-import pytest
 
-from obs_flow_client import load_connection_config, create_connection, load_raw_config
+import pytest
+from obs_flow_client import create_connection, load_connection_config, load_raw_config
 
 
 def test_load_raw_config():

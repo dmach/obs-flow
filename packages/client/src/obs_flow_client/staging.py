@@ -106,9 +106,8 @@ def staging_remove(conn: Connection, req: StagingRemoveRequest) -> StagingRemove
 # Staging Review Functions
 # =====================================================================
 
-def staging_review_show(
-    conn: Connection, req: StagingReviewShowRequest
-) -> StagingReviewShowResponse:
+
+def staging_review_show(conn: Connection, req: StagingReviewShowRequest) -> StagingReviewShowResponse:
     """Retrieves review details for a staging batch.
 
     Args:
@@ -123,9 +122,7 @@ def staging_review_show(
     return msgspec.json.decode(response_bytes, type=StagingReviewShowResponse)
 
 
-def staging_review_approve(
-    conn: Connection, req: StagingReviewApproveRequest
-) -> StagingReviewActionResponse:
+def staging_review_approve(conn: Connection, req: StagingReviewApproveRequest) -> StagingReviewActionResponse:
     """Approves a staging batch review.
 
     Args:
@@ -140,9 +137,7 @@ def staging_review_approve(
     return msgspec.json.decode(response_bytes, type=StagingReviewActionResponse)
 
 
-def staging_review_decline(
-    conn: Connection, req: StagingReviewDeclineRequest
-) -> StagingReviewActionResponse:
+def staging_review_decline(conn: Connection, req: StagingReviewDeclineRequest) -> StagingReviewActionResponse:
     """Declines a staging batch review.
 
     Args:
@@ -157,9 +152,7 @@ def staging_review_decline(
     return msgspec.json.decode(response_bytes, type=StagingReviewActionResponse)
 
 
-def staging_review_needinfo(
-    conn: Connection, req: StagingReviewNeedInfoRequest
-) -> StagingReviewActionResponse:
+def staging_review_needinfo(conn: Connection, req: StagingReviewNeedInfoRequest) -> StagingReviewActionResponse:
     """Puts a staging batch review in needinfo state.
 
     Args:
@@ -191,9 +184,7 @@ def staging_review_clear_needinfo(
     return msgspec.json.decode(response_bytes, type=StagingReviewShowResponse)
 
 
-def staging_review_reopen(
-    conn: Connection, req: StagingReviewReopenRequest
-) -> StagingReviewActionResponse:
+def staging_review_reopen(conn: Connection, req: StagingReviewReopenRequest) -> StagingReviewActionResponse:
     """Reopens a declined staging batch review.
 
     Args:

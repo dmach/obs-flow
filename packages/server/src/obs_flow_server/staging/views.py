@@ -1,15 +1,16 @@
 import urllib.parse
+
+from core.htmx import close_modal_and_refresh
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.http import HttpResponse
-from django.shortcuts import render, get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-
-from core.htmx import close_modal_and_refresh
 from pull_requests.models import PullRequest
-from staging.models import StagingBatch
+
 from staging.forms import StagingBatchFilterForm
+from staging.models import StagingBatch
 from staging.workflows import (
     batch_member_prs,
     execute_staging_merge,
@@ -55,57 +56,93 @@ def staging_list(request):
                 qs = qs.filter(project__name__icontains=target_owner)
         if target_branch:
             if target_branch_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__iexact=target_branch)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__iexact=target_branch
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__icontains=target_branch)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__icontains=target_branch
+                )
 
         if pr_title:
             if pr_title_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__title__iexact=pr_title)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__title__iexact=pr_title
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__title__icontains=pr_title)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__title__icontains=pr_title
+                )
         if pr_author:
             if pr_author_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__author__username__iexact=pr_author)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__author__username__iexact=pr_author
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__author__username__icontains=pr_author)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__author__username__icontains=pr_author
+                )
         if pr_source_owner:
             if pr_source_owner_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__source_owner__iexact=pr_source_owner)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__source_owner__iexact=pr_source_owner
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__source_owner__icontains=pr_source_owner)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__source_owner__icontains=pr_source_owner
+                )
         if pr_source_repo:
             if pr_source_repo_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__source_repo__iexact=pr_source_repo)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__source_repo__iexact=pr_source_repo
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__source_repo__icontains=pr_source_repo)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__source_repo__icontains=pr_source_repo
+                )
         if pr_source_branch:
             if pr_source_branch_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__source_branch__iexact=pr_source_branch)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__source_branch__iexact=pr_source_branch
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__source_branch__icontains=pr_source_branch)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__source_branch__icontains=pr_source_branch
+                )
         if pr_target_owner:
             if pr_target_owner_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__owner__iexact=pr_target_owner)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__owner__iexact=pr_target_owner
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__owner__icontains=pr_target_owner)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__owner__icontains=pr_target_owner
+                )
         if pr_target_repo:
             if pr_target_repo_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__iexact=pr_target_repo)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__iexact=pr_target_repo
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__icontains=pr_target_repo)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__icontains=pr_target_repo
+                )
         if pr_target_branch:
             if pr_target_branch_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__iexact=pr_target_branch)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__iexact=pr_target_branch
+                )
             else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__icontains=pr_target_branch)
+                qs = qs.filter(
+                    revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__icontains=pr_target_branch
+                )
 
         qs = qs.distinct()
 
-    allowed_sorts = ['id', 'title', 'project__name', 'author__username', 'state']
-    sort_param = request.GET.get('sort', '-id')
-    if sort_param.lstrip('-') not in allowed_sorts:
-        sort_param = '-id'
+    allowed_sorts = ["id", "title", "project__name", "author__username", "state"]
+    sort_param = request.GET.get("sort", "-id")
+    if sort_param.lstrip("-") not in allowed_sorts:
+        sort_param = "-id"
 
     qs = qs.order_by(sort_param)
 
@@ -114,10 +151,10 @@ def staging_list(request):
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
 
-    base_params = {k: v for k, v in request.GET.items() if k not in ['page', 'sort'] and v}
+    base_params = {k: v for k, v in request.GET.items() if k not in ["page", "sort"] and v}
     base_query = "&" + urllib.parse.urlencode(base_params) if base_params else ""
 
-    page_params = {k: v for k, v in request.GET.items() if k != 'page' and v}
+    page_params = {k: v for k, v in request.GET.items() if k != "page" and v}
     filter_query = "&" + urllib.parse.urlencode(page_params) if page_params else ""
 
     return render(
@@ -130,7 +167,7 @@ def staging_list(request):
             "base_query": base_query,
             "current_sort": sort_param,
             "total_count": paginator.count,
-        }
+        },
     )
 
 
@@ -211,25 +248,32 @@ def staging_ui_modal_select_batch(request):
         projects.add(pr.target_project)
 
     if len(projects) > 1:
-        return render(request, "staging/partials/modal_error.html", {
-            "message": "Selected pull requests must target the same project. Mixed projects are not allowed."
-        })
+        return render(
+            request,
+            "staging/partials/modal_error.html",
+            {"message": "Selected pull requests must target the same project. Mixed projects are not allowed."},
+        )
     elif len(projects) == 0:
-        return render(request, "staging/partials/modal_error.html", {
-            "message": "Could not determine target project for selected pull requests."
-        })
+        return render(
+            request,
+            "staging/partials/modal_error.html",
+            {"message": "Could not determine target project for selected pull requests."},
+        )
 
     project = list(projects)[0]
     batches = StagingBatch.objects.filter(
-        project=project,
-        state__in=[StagingBatch.State.COLLECTING, StagingBatch.State.IN_PROGRESS]
+        project=project, state__in=[StagingBatch.State.COLLECTING, StagingBatch.State.IN_PROGRESS]
     ).order_by("-id")
 
-    return render(request, "staging/partials/modal_select_batch.html", {
-        "batches": batches,
-        "selected_prs": pr_ids,
-        "project": project,
-    })
+    return render(
+        request,
+        "staging/partials/modal_select_batch.html",
+        {
+            "batches": batches,
+            "selected_prs": pr_ids,
+            "project": project,
+        },
+    )
 
 
 def staging_ui_modal_confirm_add(request):
@@ -251,11 +295,15 @@ def staging_ui_modal_confirm_add(request):
     if not resolution:
         conflicts = find_conflicts(batch, prs)
         if conflicts:
-            return render(request, "staging/partials/modal_conflicts.html", {
-                "conflicts": conflicts,
-                "selected_prs": pr_ids,
-                "batch_id": batch_id,
-            })
+            return render(
+                request,
+                "staging/partials/modal_conflicts.html",
+                {
+                    "conflicts": conflicts,
+                    "selected_prs": pr_ids,
+                    "batch_id": batch_id,
+                },
+            )
 
     # Perform the addition based on resolution
     if resolution == "safe":
@@ -297,7 +345,12 @@ def _render_staging_draft_section(request, batch, latest_revision):
 def staging_draft_status(request, batch_id):
     batch = get_object_or_404(StagingBatch, id=batch_id)
     latest_revision = batch.latest_revision
-    if latest_revision and latest_revision.is_draft and latest_revision.draft_expires_at and latest_revision.draft_expires_at <= timezone.now():
+    if (
+        latest_revision
+        and latest_revision.is_draft
+        and latest_revision.draft_expires_at
+        and latest_revision.draft_expires_at <= timezone.now()
+    ):
         mark_staging_ready_for_review(latest_revision)
         batch.refresh_from_db()
         latest_revision.refresh_from_db()
@@ -373,7 +426,6 @@ def staging_bulk_merge(request):
         messages.warning(request, "No staging batches selected for merge.")
         return redirect("staging_list")
 
-
     merged_count = 0
     errors = []
     for b_id in sorted(set(batch_ids)):
@@ -408,13 +460,15 @@ def staging_ui_modal_check_merge(request):
             batch = StagingBatch.objects.get(id=b_id)
             reasons = validate_staging_merge(batch)
             latest_rev = batch.latest_revision
-            items.append({
-                "batch": batch,
-                "can_merge": not reasons,
-                "error": "; ".join(reasons),
-                "reviews": list(latest_rev.reviews.all()) if latest_rev else [],
-                "prs": batch_member_prs(batch),
-            })
+            items.append(
+                {
+                    "batch": batch,
+                    "can_merge": not reasons,
+                    "error": "; ".join(reasons),
+                    "reviews": list(latest_rev.reviews.all()) if latest_rev else [],
+                    "prs": batch_member_prs(batch),
+                }
+            )
             if not reasons:
                 mergeable_batches.append(batch)
         except StagingBatch.DoesNotExist:
@@ -437,7 +491,6 @@ def staging_ui_modal_execute_merge(request):
         messages.warning(request, "No staging batches selected for merge.")
         return close_modal_and_refresh()
 
-
     merged_count = 0
     errors = []
     for b_id in batch_ids:
@@ -459,5 +512,3 @@ def staging_ui_modal_execute_merge(request):
         messages.error(request, err)
 
     return close_modal_and_refresh()
-
-

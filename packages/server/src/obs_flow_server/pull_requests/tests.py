@@ -1,14 +1,15 @@
 import json
 from unittest.mock import MagicMock, patch
+
+from accounts.models import User
+from core.models import GitMapping, Project
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from django_bolt.testing import TestClient
-
-from accounts.models import User
-from core.models import Project, GitMapping
-from reviews.models import ReviewScope
-from pull_requests.models import PullRequest, PullRequestRevision, PullRequestReview
 from obs_flow_server.api import api
+from reviews.models import ReviewScope
+
+from pull_requests.models import PullRequest, PullRequestReview, PullRequestRevision
 
 
 class TestPRSyncEndpoint(TransactionTestCase):
@@ -16,10 +17,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
 
     def test_show_review_endpoint(self):
         """Verify that show_review_endpoint works."""
-        payload = {
-            "pull_request_id": "openSUSE/osc#1234",
-            "reviewer": "darix"
-        }
+        payload = {"pull_request_id": "openSUSE/osc#1234", "reviewer": "darix"}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/pr_review/show",
@@ -35,11 +33,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
     @override_settings(GITEA_URL=None, GITEA_TOKEN=None)
     def test_sync_fails_without_settings(self):
         """Verify that the endpoint fails if GITEA_URL or GITEA_TOKEN is not set."""
-        payload = {
-            "owner": "suse",
-            "repo": "obs-flow",
-            "number": 123
-        }
+        payload = {"owner": "suse", "repo": "obs-flow", "number": 123}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/pr/sync",
@@ -67,24 +61,14 @@ class TestPRSyncEndpoint(TransactionTestCase):
             "head": {
                 "sha": "1111111111111111111111111111111111111111",
                 "ref": "bugfix",
-                "repo": {
-                    "owner": {"login": "john_doe"},
-                    "name": "obs-flow"
-                }
+                "repo": {"owner": {"login": "john_doe"}, "name": "obs-flow"},
             },
-            "base": {
-                "sha": "0000000000000000000000000000000000000000",
-                "ref": "main"
-            }
+            "base": {"sha": "0000000000000000000000000000000000000000", "ref": "main"},
         }
         mock_response.read.return_value = json.dumps(gitea_data).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
-        payload = {
-            "owner": "suse",
-            "repo": "obs-flow",
-            "number": 123
-        }
+        payload = {"owner": "suse", "repo": "obs-flow", "number": 123}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/pr/sync",
@@ -101,12 +85,15 @@ class TestPRSyncEndpoint(TransactionTestCase):
         self.assertEqual(pr_detail["state"], "open")
         self.assertEqual(pr_detail["is_draft"], True)
         self.assertEqual(pr_detail["is_mergeable"], True)
-        self.assertEqual(pr_detail["author"], {
-            "username": "john_doe",
-            "full_name": None,
-            "email": None,
-            "is_active": True,
-        })
+        self.assertEqual(
+            pr_detail["author"],
+            {
+                "username": "john_doe",
+                "full_name": None,
+                "email": None,
+                "is_active": True,
+            },
+        )
         self.assertEqual(pr_detail["latest_revision"], 1)
         self.assertEqual(pr_detail["head_sha"], "1111111111111111111111111111111111111111")
 
@@ -130,7 +117,9 @@ class TestPRSyncEndpoint(TransactionTestCase):
         # Create initial DB state
         project = Project.objects.create(name="suse:obs-flow")
         git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
-        author = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
+        author = User.objects.create(
+            username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN
+        )
         pr = PullRequest.objects.create(
             target=git_mapping,
             number=123,
@@ -140,7 +129,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
             state=PullRequest.State.OPEN,
             source_owner="john_doe",
             source_repo="obs-flow",
-            source_branch="bugfix"
+            source_branch="bugfix",
         )
         PullRequestRevision.objects.create(
             pull_request=pr,
@@ -151,7 +140,10 @@ class TestPRSyncEndpoint(TransactionTestCase):
         )
 
         from reviews.models import ReviewConfig
-        reviewer_user = User.objects.create(username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN)
+
+        reviewer_user = User.objects.create(
+            username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN
+        )
         ReviewConfig.objects.create(
             project=project,
             type=ReviewConfig.ConfigType.PROJECT,
@@ -170,24 +162,14 @@ class TestPRSyncEndpoint(TransactionTestCase):
             "head": {
                 "sha": "2222222222222222222222222222222222222222",
                 "ref": "bugfix",
-                "repo": {
-                    "owner": {"login": "john_doe"},
-                    "name": "obs-flow"
-                }
+                "repo": {"owner": {"login": "john_doe"}, "name": "obs-flow"},
             },
-            "base": {
-                "sha": "0000000000000000000000000000000000000000",
-                "ref": "main"
-            }
+            "base": {"sha": "0000000000000000000000000000000000000000", "ref": "main"},
         }
         mock_response.read.return_value = json.dumps(gitea_data).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
-        payload = {
-            "owner": "suse",
-            "repo": "obs-flow",
-            "number": 123
-        }
+        payload = {"owner": "suse", "repo": "obs-flow", "number": 123}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/pr/sync",
@@ -217,10 +199,11 @@ class TestPRSyncEndpoint(TransactionTestCase):
         # Verify review is NOT created initially while in debounce draft mode
         latest_revision = pr.revisions.get(revision_number=2)
         from pull_requests.fingerprint import PRRevisionPayload
+
         expected_fp = PRRevisionPayload(
             head_sha="2222222222222222222222222222222222222222",
             base_sha="0000000000000000000000000000000000000000",
-            target_branch="main"
+            target_branch="main",
         ).compute_fingerprint()
         self.assertEqual(latest_revision.fingerprint, expected_fp)
         self.assertTrue(latest_revision.is_draft)
@@ -229,6 +212,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
 
         # Transition out of draft mode and verify reviews are now created
         from pull_requests.workflows import mark_ready_for_review
+
         mark_ready_for_review(latest_revision)
         pr.refresh_from_db()
         self.assertFalse(pr.is_draft)
@@ -236,6 +220,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
         review = latest_revision.reviews.first()
         self.assertEqual(review.reviewer_user, reviewer_user)
         from pull_requests.models import PullRequestReview
+
         self.assertEqual(review.state, PullRequestReview.State.PENDING)
 
     @override_settings(GITEA_URL="https://gitea.example.com", GITEA_TOKEN="secret-token")
@@ -243,10 +228,13 @@ class TestPRSyncEndpoint(TransactionTestCase):
     def test_sync_creates_revision_for_package_pr_and_creates_reviews(self, mock_urlopen):
         """Verify that syncing a package PR creates reviews based on ReviewConfig for package type."""
         from core.models import Package
+
         project = Project.objects.create(name="suse:obs-flow")
         package = Package.objects.create(project=project, name="my-package")
         git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", package=package)
-        author = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
+        author = User.objects.create(
+            username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN
+        )
         pr = PullRequest.objects.create(
             target=git_mapping,
             number=123,
@@ -256,7 +244,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
             state=PullRequest.State.OPEN,
             source_owner="john_doe",
             source_repo="obs-flow",
-            source_branch="bugfix"
+            source_branch="bugfix",
         )
         PullRequestRevision.objects.create(
             pull_request=pr,
@@ -267,7 +255,10 @@ class TestPRSyncEndpoint(TransactionTestCase):
         )
 
         from reviews.models import ReviewConfig
-        reviewer_user = User.objects.create(username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN)
+
+        reviewer_user = User.objects.create(
+            username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN
+        )
         # Create a config for package type
         ReviewConfig.objects.create(
             project=project,
@@ -276,7 +267,9 @@ class TestPRSyncEndpoint(TransactionTestCase):
             scope=ReviewScope.objects.get(name="global"),
         )
         # Create a config for project type (should NOT be used)
-        reviewer_user_project = User.objects.create(username="reviewer_project", username_lower="reviewer_project", account_type=User.AccountType.HUMAN)
+        reviewer_user_project = User.objects.create(
+            username="reviewer_project", username_lower="reviewer_project", account_type=User.AccountType.HUMAN
+        )
         ReviewConfig.objects.create(
             project=project,
             type=ReviewConfig.ConfigType.PROJECT,
@@ -295,24 +288,14 @@ class TestPRSyncEndpoint(TransactionTestCase):
             "head": {
                 "sha": "2222222222222222222222222222222222222222",
                 "ref": "bugfix",
-                "repo": {
-                    "owner": {"login": "john_doe"},
-                    "name": "obs-flow"
-                }
+                "repo": {"owner": {"login": "john_doe"}, "name": "obs-flow"},
             },
-            "base": {
-                "sha": "0000000000000000000000000000000000000000",
-                "ref": "main"
-            }
+            "base": {"sha": "0000000000000000000000000000000000000000", "ref": "main"},
         }
         mock_response.read.return_value = json.dumps(gitea_data).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
-        payload = {
-            "owner": "suse",
-            "repo": "obs-flow",
-            "number": 123
-        }
+        payload = {"owner": "suse", "repo": "obs-flow", "number": 123}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/pr/sync",
@@ -327,11 +310,13 @@ class TestPRSyncEndpoint(TransactionTestCase):
 
         # Transition out of draft mode and verify review was created for the new revision and it is the package config, not project config
         from pull_requests.workflows import mark_ready_for_review
+
         mark_ready_for_review(latest_revision)
         self.assertEqual(latest_revision.reviews.count(), 1)
         review = latest_revision.reviews.first()
         self.assertEqual(review.reviewer_user, reviewer_user)
         from pull_requests.models import PullRequestReview
+
         self.assertEqual(review.state, PullRequestReview.State.PENDING)
 
     @override_settings(GITEA_URL="https://gitea.example.com", GITEA_TOKEN="secret-token")
@@ -340,7 +325,9 @@ class TestPRSyncEndpoint(TransactionTestCase):
         """Verify that rebasing (head SHA unchanged, but base SHA changed) creates a new revision."""
         project = Project.objects.create(name="suse:rebase-test")
         git_mapping = GitMapping.objects.create(owner="suse", repo="rebase-repo", branch="main", project=project)
-        author = User.objects.create(username="rebase_user", username_lower="rebase_user", account_type=User.AccountType.HUMAN)
+        author = User.objects.create(
+            username="rebase_user", username_lower="rebase_user", account_type=User.AccountType.HUMAN
+        )
         pr = PullRequest.objects.create(
             target=git_mapping,
             number=999,
@@ -350,20 +337,21 @@ class TestPRSyncEndpoint(TransactionTestCase):
             state=PullRequest.State.OPEN,
             source_owner="rebase_user",
             source_repo="rebase-repo",
-            source_branch="feat"
+            source_branch="feat",
         )
         from pull_requests.fingerprint import PRRevisionPayload
+
         fp1 = PRRevisionPayload(
             head_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             base_sha="1111111111111111111111111111111111111111",
-            target_branch="main"
+            target_branch="main",
         ).compute_fingerprint()
         PullRequestRevision.objects.create(
             pull_request=pr,
             revision_number=1,
             head_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             base_sha="1111111111111111111111111111111111111111",
-            fingerprint=fp1
+            fingerprint=fp1,
         )
 
         # Mock Gitea response where head is still "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", but base changed to "2222222222222222222222222222222222222222"
@@ -377,24 +365,14 @@ class TestPRSyncEndpoint(TransactionTestCase):
             "head": {
                 "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "ref": "feat",
-                "repo": {
-                    "owner": {"login": "rebase_user"},
-                    "name": "rebase-repo"
-                }
+                "repo": {"owner": {"login": "rebase_user"}, "name": "rebase-repo"},
             },
-            "base": {
-                "sha": "2222222222222222222222222222222222222222",
-                "ref": "main"
-            }
+            "base": {"sha": "2222222222222222222222222222222222222222", "ref": "main"},
         }
         mock_response.read.return_value = json.dumps(gitea_data).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
-        payload = {
-            "owner": "suse",
-            "repo": "rebase-repo",
-            "number": 999
-        }
+        payload = {"owner": "suse", "repo": "rebase-repo", "number": 999}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/pr/sync",
@@ -410,7 +388,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
         fp2 = PRRevisionPayload(
             head_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             base_sha="2222222222222222222222222222222222222222",
-            target_branch="main"
+            target_branch="main",
         ).compute_fingerprint()
         self.assertEqual(rev2.fingerprint, fp2)
         self.assertNotEqual(rev2.fingerprint, fp1)
@@ -419,13 +397,15 @@ class TestPRSyncEndpoint(TransactionTestCase):
 class TestPRViews(TransactionTestCase):
     def test_pr_detail_view_with_package(self):
         """Verify that the PR detail page correctly renders the project name and package name when the target is a package."""
-        from django.test import Client
         from core.models import Package
+        from django.test import Client
 
         project = Project.objects.create(name="suse:obs-flow")
         package = Package.objects.create(project=project, name="my-package")
         git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", package=package)
-        author = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
+        author = User.objects.create(
+            username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN
+        )
         pr = PullRequest.objects.create(
             target=git_mapping,
             number=123,
@@ -435,7 +415,7 @@ class TestPRViews(TransactionTestCase):
             state=PullRequest.State.OPEN,
             source_owner="john_doe",
             source_repo="obs-flow",
-            source_branch="bugfix"
+            source_branch="bugfix",
         )
 
         client = Client()
@@ -446,8 +426,8 @@ class TestPRViews(TransactionTestCase):
 
     def test_pr_list_filtering_and_pagination(self):
         """Verify that the PR list page correctly filters and paginates pull requests."""
-        from django.test import Client
         from accounts.models import User, UserPreferences
+        from django.test import Client
 
         # Create a user with page_size=200 and log them in
         user = User.objects.create_user(username="testuser", password="password123", is_local_account=True)
@@ -455,8 +435,12 @@ class TestPRViews(TransactionTestCase):
 
         project = Project.objects.create(name="suse:obs-flow")
         git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
-        author1 = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
-        author2 = User.objects.create(username="jane_doe", username_lower="jane_doe", account_type=User.AccountType.HUMAN)
+        author1 = User.objects.create(
+            username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN
+        )
+        author2 = User.objects.create(
+            username="jane_doe", username_lower="jane_doe", account_type=User.AccountType.HUMAN
+        )
 
         # Create 205 PRs to test pagination (page size is 200)
         for i in range(1, 206):
@@ -469,7 +453,7 @@ class TestPRViews(TransactionTestCase):
                 state=PullRequest.State.OPEN,
                 source_owner="john_doe" if i % 2 == 0 else "jane_doe",
                 source_repo="obs-flow",
-                source_branch=f"bugfix-{i}"
+                source_branch=f"bugfix-{i}",
             )
 
         client = Client()
@@ -479,7 +463,7 @@ class TestPRViews(TransactionTestCase):
         response = client.get("/pull-requests/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Page 1 of 2")
-        self.assertContains(response, "PR 205") # Ordered by -id, so PR 205 is on page 1
+        self.assertContains(response, "PR 205")  # Ordered by -id, so PR 205 is on page 1
 
         response = client.get("/pull-requests/?page=2")
         self.assertEqual(response.status_code, 200)
@@ -501,8 +485,9 @@ class TestPRViews(TransactionTestCase):
 
 class TestPRRevisionPayload(TestCase):
     def test_pr_revision_fingerprint(self):
-        from pull_requests.fingerprint import PRRevisionPayload
         import hashlib
+
+        from pull_requests.fingerprint import PRRevisionPayload
 
         payload = PRRevisionPayload(
             head_sha="head123",
@@ -558,9 +543,7 @@ class TestPullRequestRevisionModel(TestCase):
 class TestPullRequestLatestRevisionAndTextId(TestCase):
     def _make_pr(self, number=1):
         project = Project.objects.create(name=f"test:project-{number}")
-        git_mapping = GitMapping.objects.create(
-            owner="test", repo="repo", branch="main", project=project
-        )
+        git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
         author = User.objects.create(
             username=f"author{number}", username_lower=f"author{number}", account_type=User.AccountType.HUMAN
         )
@@ -610,14 +593,18 @@ class TestPullRequestLatestRevisionAndTextId(TestCase):
 
 class TestPullRequestReviewProvisioning(TestCase):
     fixtures = ["global_scope.json"]
+
     def test_provision_reviews_and_mark_ready_for_review(self):
         from reviews.models import ReviewConfig
+
         from pull_requests.workflows import mark_ready_for_review
 
         project = Project.objects.create(name="test:project")
         git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
         author = User.objects.create(username="author1", username_lower="author1", account_type=User.AccountType.HUMAN)
-        reviewer = User.objects.create(username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN)
+        reviewer = User.objects.create(
+            username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN
+        )
         ReviewConfig.objects.create(
             project=project,
             type=ReviewConfig.ConfigType.PROJECT,
@@ -660,13 +647,20 @@ class TestPullRequestReviewProvisioning(TestCase):
 
     def test_provision_reviews_wires_dependencies(self):
         from reviews.models import ReviewConfig
+
         from pull_requests.workflows import provision_reviews_for_revision
 
         project = Project.objects.create(name="test:deps-project")
         git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
-        author = User.objects.create(username="author_dep", username_lower="author_dep", account_type=User.AccountType.HUMAN)
-        rev1 = User.objects.create(username="reviewer_a", username_lower="reviewer_a", account_type=User.AccountType.HUMAN)
-        rev2 = User.objects.create(username="reviewer_b", username_lower="reviewer_b", account_type=User.AccountType.HUMAN)
+        author = User.objects.create(
+            username="author_dep", username_lower="author_dep", account_type=User.AccountType.HUMAN
+        )
+        rev1 = User.objects.create(
+            username="reviewer_a", username_lower="reviewer_a", account_type=User.AccountType.HUMAN
+        )
+        rev2 = User.objects.create(
+            username="reviewer_b", username_lower="reviewer_b", account_type=User.AccountType.HUMAN
+        )
 
         cfg1 = ReviewConfig.objects.create(
             project=project,
@@ -713,18 +707,36 @@ class TestPullRequestReviewProvisioning(TestCase):
 
     def test_cascading_unblocking_on_approval(self):
         from reviews.models import ReviewConfig
+
         from pull_requests.workflows import provision_reviews_for_revision
 
         project = Project.objects.create(name="test:cascade-pr")
         git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
-        author = User.objects.create(username="author_cas", username_lower="author_cas", account_type=User.AccountType.HUMAN)
+        author = User.objects.create(
+            username="author_cas", username_lower="author_cas", account_type=User.AccountType.HUMAN
+        )
         u1 = User.objects.create(username="rev_1", username_lower="rev_1", account_type=User.AccountType.HUMAN)
         u2 = User.objects.create(username="rev_2", username_lower="rev_2", account_type=User.AccountType.HUMAN)
         u3 = User.objects.create(username="rev_3", username_lower="rev_3", account_type=User.AccountType.HUMAN)
 
-        cfg1 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u1, scope=ReviewScope.objects.get(name="global"))
-        cfg2 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u2, scope=ReviewScope.objects.get(name="global"))
-        cfg3 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u3, scope=ReviewScope.objects.get(name="global"))
+        cfg1 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u1,
+            scope=ReviewScope.objects.get(name="global"),
+        )
+        cfg2 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u2,
+            scope=ReviewScope.objects.get(name="global"),
+        )
+        cfg3 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u3,
+            scope=ReviewScope.objects.get(name="global"),
+        )
 
         # cfg3 depends on BOTH cfg1 and cfg2
         cfg3.depends_on.add(cfg1, cfg2)
@@ -759,6 +771,7 @@ class TestPullRequestReviewProvisioning(TestCase):
 
         from accounts.helpers import generate_secure_token
         from accounts.models import Token
+
         raw_token, last_eight, token_hash = generate_secure_token()
         Token.objects.create(user=u1, token_hash=token_hash, last_eight=last_eight)
         auth_headers = {"Authorization": f"Bearer {raw_token}"}
@@ -791,16 +804,33 @@ class TestPullRequestReviewProvisioning(TestCase):
 
     def test_early_approval_of_waiting_review(self):
         from reviews.models import ReviewConfig
+
         from pull_requests.workflows import provision_reviews_for_revision
 
         project = Project.objects.create(name="test:early-pr")
         git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
-        author = User.objects.create(username="author_early", username_lower="author_early", account_type=User.AccountType.HUMAN)
-        u1 = User.objects.create(username="rev_early_1", username_lower="rev_early_1", account_type=User.AccountType.HUMAN)
-        u2 = User.objects.create(username="rev_early_2", username_lower="rev_early_2", account_type=User.AccountType.HUMAN)
+        author = User.objects.create(
+            username="author_early", username_lower="author_early", account_type=User.AccountType.HUMAN
+        )
+        u1 = User.objects.create(
+            username="rev_early_1", username_lower="rev_early_1", account_type=User.AccountType.HUMAN
+        )
+        u2 = User.objects.create(
+            username="rev_early_2", username_lower="rev_early_2", account_type=User.AccountType.HUMAN
+        )
 
-        cfg1 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u1, scope=ReviewScope.objects.get(name="global"))
-        cfg2 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u2, scope=ReviewScope.objects.get(name="global"))
+        cfg1 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u1,
+            scope=ReviewScope.objects.get(name="global"),
+        )
+        cfg2 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u2,
+            scope=ReviewScope.objects.get(name="global"),
+        )
         cfg2.depends_on.add(cfg1)
 
         pr = PullRequest.objects.create(
@@ -831,6 +861,7 @@ class TestPullRequestReviewProvisioning(TestCase):
 
         from accounts.helpers import generate_secure_token
         from accounts.models import Token
+
         raw_token, last_eight, token_hash = generate_secure_token()
         Token.objects.create(user=u2, token_hash=token_hash, last_eight=last_eight)
         auth_headers = {"Authorization": f"Bearer {raw_token}"}
@@ -845,9 +876,9 @@ class TestPullRequestReviewProvisioning(TestCase):
         self.assertEqual(r2.state, PullRequestReview.State.ACCEPTED)
 
 
-
 class TestPRSyncDebounceLifecycle(TransactionTestCase):
     fixtures = ["global_scope.json"]
+
     @override_settings(GITEA_URL="https://gitea.example.com", GITEA_TOKEN="secret-token", DEBOUNCE_TIMEOUT_MINUTES=15)
     @patch("urllib.request.urlopen")
     def test_sync_manual_draft_pr_sets_no_expiry(self, mock_urlopen):
@@ -855,15 +886,17 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
         GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
 
         mock_response = MagicMock()
-        mock_response.read.return_value = json.dumps({
-            "title": "Manual Draft PR",
-            "draft": True,
-            "mergeable": True,
-            "state": "open",
-            "user": {"login": "dev"},
-            "head": {"sha": "1111", "ref": "feat", "repo": {"owner": {"login": "dev"}, "name": "obs-flow"}},
-            "base": {"sha": "0000", "ref": "main"},
-        }).encode("utf-8")
+        mock_response.read.return_value = json.dumps(
+            {
+                "title": "Manual Draft PR",
+                "draft": True,
+                "mergeable": True,
+                "state": "open",
+                "user": {"login": "dev"},
+                "head": {"sha": "1111", "ref": "feat", "repo": {"owner": {"login": "dev"}, "name": "obs-flow"}},
+                "base": {"sha": "0000", "ref": "main"},
+            }
+        ).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
         with TestClient(api) as client:
@@ -884,7 +917,13 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
         author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=reviewer, scope=ReviewScope.objects.get(name="global"))
+
+        ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=reviewer,
+            scope=ReviewScope.objects.get(name="global"),
+        )
 
         pr = PullRequest.objects.create(
             target=git_mapping,
@@ -895,6 +934,7 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
             source_branch="feat",
         )
         from pull_requests.fingerprint import PRRevisionPayload
+
         fp = PRRevisionPayload(head_sha="1111", base_sha="0000", target_branch="main").compute_fingerprint()
         rev = PullRequestRevision.objects.create(
             pull_request=pr,
@@ -908,15 +948,17 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
 
         # Now mock Gitea returning draft: False with the exact same head & base sha
         mock_response = MagicMock()
-        mock_response.read.return_value = json.dumps({
-            "title": "Published PR",
-            "draft": False,
-            "mergeable": True,
-            "state": "open",
-            "user": {"login": "dev"},
-            "head": {"sha": "1111", "ref": "feat", "repo": {"owner": {"login": "dev"}, "name": "obs-flow"}},
-            "base": {"sha": "0000", "ref": "main"},
-        }).encode("utf-8")
+        mock_response.read.return_value = json.dumps(
+            {
+                "title": "Published PR",
+                "draft": False,
+                "mergeable": True,
+                "state": "open",
+                "user": {"login": "dev"},
+                "head": {"sha": "1111", "ref": "feat", "repo": {"owner": {"login": "dev"}, "name": "obs-flow"}},
+                "base": {"sha": "0000", "ref": "main"},
+            }
+        ).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
         with TestClient(api) as client:
@@ -935,18 +977,26 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
         GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
         reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=reviewer, scope=ReviewScope.objects.get(name="global"))
+
+        ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=reviewer,
+            scope=ReviewScope.objects.get(name="global"),
+        )
 
         mock_response = MagicMock()
-        mock_response.read.return_value = json.dumps({
-            "title": "Zero Debounce PR",
-            "draft": False,
-            "mergeable": True,
-            "state": "open",
-            "user": {"login": "dev"},
-            "head": {"sha": "1111", "ref": "feat", "repo": {"owner": {"login": "dev"}, "name": "obs-flow"}},
-            "base": {"sha": "0000", "ref": "main"},
-        }).encode("utf-8")
+        mock_response.read.return_value = json.dumps(
+            {
+                "title": "Zero Debounce PR",
+                "draft": False,
+                "mergeable": True,
+                "state": "open",
+                "user": {"login": "dev"},
+                "head": {"sha": "1111", "ref": "feat", "repo": {"owner": {"login": "dev"}, "name": "obs-flow"}},
+                "base": {"sha": "0000", "ref": "main"},
+            }
+        ).encode("utf-8")
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
         with TestClient(api) as client:
@@ -963,13 +1013,20 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
 
 class TestPRReadyForReviewEndpoint(TestCase):
     fixtures = ["global_scope.json"]
+
     def setUp(self):
         self.project = Project.objects.create(name="test:project")
         self.git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=self.project)
         self.author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         self.reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
+
+        ReviewConfig.objects.create(
+            project=self.project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=self.reviewer,
+            scope=ReviewScope.objects.get(name="global"),
+        )
 
         self.pr1 = PullRequest.objects.create(
             target=self.git_mapping,
@@ -1042,19 +1099,28 @@ class TestPRReadyForReviewEndpoint(TestCase):
 
     def test_ready_for_review_nonexistent_pr(self):
         with TestClient(api) as client:
-            response = client.post("/api/v1/pr/ready-for-review", content=json.dumps({"pull_request_ids": ["suse/obs-flow#999"]}))
+            response = client.post(
+                "/api/v1/pr/ready-for-review", content=json.dumps({"pull_request_ids": ["suse/obs-flow#999"]})
+            )
         self.assertEqual(response.status_code, 400)
 
 
 class TestPRDraftWebViews(TestCase):
     fixtures = ["global_scope.json"]
+
     def setUp(self):
         self.project = Project.objects.create(name="test:project")
         self.git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=self.project)
         self.author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         self.reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
+
+        ReviewConfig.objects.create(
+            project=self.project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=self.reviewer,
+            scope=ReviewScope.objects.get(name="global"),
+        )
 
         self.pr = PullRequest.objects.create(
             target=self.git_mapping,
@@ -1076,6 +1142,7 @@ class TestPRDraftWebViews(TestCase):
 
     def test_pr_detail_shows_countdown_and_ready_button(self):
         from django.test import Client
+
         client = Client()
         res = client.get(f"/pull-requests/{self.pr.id}/")
         self.assertEqual(res.status_code, 200)
@@ -1084,6 +1151,7 @@ class TestPRDraftWebViews(TestCase):
 
     def test_pr_ready_and_convert_to_draft_actions(self):
         from django.test import Client
+
         client = Client()
 
         # 1. Click Ready for Review
@@ -1110,6 +1178,7 @@ class TestPRDraftWebViews(TestCase):
 
     def test_pr_htmx_actions_and_draft_status_expiration(self):
         from django.test import Client
+
         client = Client()
 
         # HTMX ready for review returns partial directly with OOB reviews section containing reviewer
@@ -1139,6 +1208,7 @@ class TestPRDraftWebViews(TestCase):
 
     def test_pr_cancel_timeout_action(self):
         from django.test import Client
+
         client = Client()
 
         # Initially in debounce with draft_expires_at
@@ -1196,14 +1266,26 @@ class TestPRConvertToDraftEndpoint(TestCase):
 
 class TestMarkExpiredDraftsReadyCommand(TestCase):
     fixtures = ["global_scope.json"]
+
     def setUp(self):
         self.project = Project.objects.create(name="test:project")
         self.git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=self.project)
         self.author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         self.reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
-        ReviewConfig.objects.create(project=self.project, type="staging", reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
+
+        ReviewConfig.objects.create(
+            project=self.project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=self.reviewer,
+            scope=ReviewScope.objects.get(name="global"),
+        )
+        ReviewConfig.objects.create(
+            project=self.project,
+            type="staging",
+            reviewer_user=self.reviewer,
+            scope=ReviewScope.objects.get(name="global"),
+        )
 
         # 1. Expired PR revision
         self.pr_expired = PullRequest.objects.create(
@@ -1264,6 +1346,7 @@ class TestMarkExpiredDraftsReadyCommand(TestCase):
 
         # 4. Expired Staging Batch revision
         from staging.models import StagingBatch, StagingBatchRevision
+
         self.batch_expired = StagingBatch.objects.create(project=self.project)
         self.rev_staging_expired = StagingBatchRevision.objects.create(
             staging_batch=self.batch_expired,
@@ -1284,8 +1367,9 @@ class TestMarkExpiredDraftsReadyCommand(TestCase):
         )
 
     def test_command_marks_expired_revisions_ready(self):
-        from django.core.management import call_command
         import io
+
+        from django.core.management import call_command
 
         out = io.StringIO()
         call_command("mark_expired_drafts_ready", stdout=out)
@@ -1323,8 +1407,9 @@ class TestMarkExpiredDraftsReadyCommand(TestCase):
         self.assertEqual(self.rev_staging_active.reviews.count(), 0)
 
     def test_command_dry_run_leaves_database_unmodified(self):
-        from django.core.management import call_command
         import io
+
+        from django.core.management import call_command
 
         out = io.StringIO()
         call_command("mark_expired_drafts_ready", dry_run=True, stdout=out)
@@ -1347,12 +1432,18 @@ class TestPRMergeEndpoint(TestCase):
 
     def setUp(self):
         self.project_direct = Project.objects.create(name="test:direct", workflow_type=Project.WorkflowType.DIRECT)
-        self.mapping_direct = GitMapping.objects.create(owner="suse", repo="direct-repo", branch="main", project=self.project_direct)
+        self.mapping_direct = GitMapping.objects.create(
+            owner="suse", repo="direct-repo", branch="main", project=self.project_direct
+        )
 
         self.project_staging = Project.objects.create(name="test:staging", workflow_type=Project.WorkflowType.STAGING)
-        self.mapping_staging = GitMapping.objects.create(owner="suse", repo="staging-repo", branch="main", project=self.project_staging)
+        self.mapping_staging = GitMapping.objects.create(
+            owner="suse", repo="staging-repo", branch="main", project=self.project_staging
+        )
 
-        self.author = User.objects.create(username="merger", username_lower="merger", account_type=User.AccountType.HUMAN)
+        self.author = User.objects.create(
+            username="merger", username_lower="merger", account_type=User.AccountType.HUMAN
+        )
 
         self.pr_direct = PullRequest.objects.create(
             target=self.mapping_direct,
@@ -1483,7 +1574,9 @@ class TestPRMergeEndpoint(TestCase):
             is_draft=False,
             draft_expires_at=None,
         )
-        reviewer = User.objects.create(username="api_reviewer", username_lower="api_reviewer", account_type=User.AccountType.HUMAN)
+        reviewer = User.objects.create(
+            username="api_reviewer", username_lower="api_reviewer", account_type=User.AccountType.HUMAN
+        )
         PullRequestReview.objects.create(
             revision=rev,
             reviewer_user=reviewer,
@@ -1518,12 +1611,20 @@ class TestPRWebMergeActions(TestCase):
 
     def setUp(self):
         self.project_direct = Project.objects.create(name="test:ui-direct", workflow_type=Project.WorkflowType.DIRECT)
-        self.mapping_direct = GitMapping.objects.create(owner="suse", repo="ui-direct", branch="main", project=self.project_direct)
+        self.mapping_direct = GitMapping.objects.create(
+            owner="suse", repo="ui-direct", branch="main", project=self.project_direct
+        )
 
-        self.project_staging = Project.objects.create(name="test:ui-staging", workflow_type=Project.WorkflowType.STAGING)
-        self.mapping_staging = GitMapping.objects.create(owner="suse", repo="ui-staging", branch="main", project=self.project_staging)
+        self.project_staging = Project.objects.create(
+            name="test:ui-staging", workflow_type=Project.WorkflowType.STAGING
+        )
+        self.mapping_staging = GitMapping.objects.create(
+            owner="suse", repo="ui-staging", branch="main", project=self.project_staging
+        )
 
-        self.author = User.objects.create(username="ui_merger", username_lower="ui_merger", account_type=User.AccountType.HUMAN)
+        self.author = User.objects.create(
+            username="ui_merger", username_lower="ui_merger", account_type=User.AccountType.HUMAN
+        )
 
         self.pr_direct = PullRequest.objects.create(
             target=self.mapping_direct,
@@ -1593,7 +1694,9 @@ class TestPRWebMergeActions(TestCase):
             is_draft=False,
             draft_expires_at=None,
         )
-        self.reviewer = User.objects.create(username="ui_reviewer", username_lower="ui_reviewer", account_type=User.AccountType.HUMAN)
+        self.reviewer = User.objects.create(
+            username="ui_reviewer", username_lower="ui_reviewer", account_type=User.AccountType.HUMAN
+        )
         PullRequestReview.objects.create(
             revision=self.pr_unapproved_rev,
             reviewer_user=self.reviewer,
@@ -1646,7 +1749,9 @@ class TestPRWebMergeActions(TestCase):
 
     def test_pr_ui_modal_check_merge(self):
         client = Client()
-        res = client.post("/pull-requests/ui/modal/check-merge/", {"selected_prs": [self.pr_direct.id, self.pr_staging.id]})
+        res = client.post(
+            "/pull-requests/ui/modal/check-merge/", {"selected_prs": [self.pr_direct.id, self.pr_staging.id]}
+        )
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, "Confirm Pull Request Merge")
         self.assertContains(res, "Ready to merge")

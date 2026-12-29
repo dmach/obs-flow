@@ -7,7 +7,8 @@ def cli(staging_id: int) -> None:
     """Show staging batch details."""
 
     from obs_flow_client import staging_show
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.staging import StagingRenderer
 
     with get_connection() as conn:

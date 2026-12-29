@@ -48,7 +48,7 @@ class User(AbstractBaseUser):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(is_local_account=True) | models.Q(is_local_account=False, password__isnull=True),
-                name="external_users_must_have_null_password"
+                name="external_users_must_have_null_password",
             )
         ]
 
@@ -141,4 +141,3 @@ class UserPreferences(models.Model):
 
     def __str__(self):
         return f"Preferences for {self.user.username}"
-

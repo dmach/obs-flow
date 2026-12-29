@@ -11,7 +11,8 @@ def cli(staging_id: int, message: str, reviewer: str, override: bool) -> None:
 
     from obs_flow_client import staging_review_decline
     from obs_flow_common.messages import StagingReviewDeclineRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review import ReviewRenderer
 
     if not message.strip():

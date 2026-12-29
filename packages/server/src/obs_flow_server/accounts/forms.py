@@ -1,5 +1,7 @@
 from django import forms
+
 from accounts.models import UserPreferences
+
 
 class PreferencesForm(forms.ModelForm):
     class Meta:

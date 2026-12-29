@@ -3,13 +3,16 @@ import click
 
 @click.command(name="list")
 @click.option("--project", required=True, help="The name of the project.")
-@click.option("--type", type=click.Choice(["project", "package", "staging"]), help="Optional configuration type to filter by.")
+@click.option(
+    "--type", type=click.Choice(["project", "package", "staging"]), help="Optional configuration type to filter by."
+)
 def cli(project: str, type: str | None) -> None:
     """List review configurations."""
 
     from obs_flow_client import review_config_list
     from obs_flow_common.messages import ReviewConfigListRequest
-    from ..helpers import get_connection, get_config
+
+    from ..helpers import get_config, get_connection
     from ..output.review_config import ReviewConfigRenderer
 
     req = ReviewConfigListRequest(

@@ -1,38 +1,38 @@
-import os
 import json
-import msgspec
+import os
 from unittest.mock import patch
+
+import msgspec
+from accounts.models import Group, User
+from click.testing import CliRunner
+from core.models import GitMapping, Project
 from django.test import TestCase, TransactionTestCase
 from django_bolt.testing import TestClient
-
-from accounts.models import User, Group
-from core.models import Project, GitMapping
-from pull_requests.models import PullRequest, PullRequestRevision, PullRequestReview
-from staging.models import StagingBatch, StagingBatchRevision, StagingReview
-from reviews.models import BaseReview, ReviewConfig, ReviewScope
-from reviews.workflows import clear_needinfo, parse_reviewer
-
-from obs_flow_server.api import api
+from obs_flow_cli.commands.config__review import cli as review_config_cli
 
 # Client and CLI imports for testing
 from obs_flow_client import (
     Connection,
     review_config_add,
-    review_config_remove,
     review_config_list,
+    review_config_remove,
 )
 from obs_flow_common.messages import (
-    ReviewConfigDTO,
-    ReviewConfigAddRequest,
-    ReviewConfigRemoveRequest,
-    ReviewConfigListRequest,
-    ReviewConfigAddResponse,
-    ReviewConfigRemoveResponse,
-    ReviewConfigListResponse,
     PersonReviewerDTO,
+    ReviewConfigAddRequest,
+    ReviewConfigAddResponse,
+    ReviewConfigDTO,
+    ReviewConfigListRequest,
+    ReviewConfigListResponse,
+    ReviewConfigRemoveRequest,
+    ReviewConfigRemoveResponse,
 )
-from click.testing import CliRunner
-from obs_flow_cli.commands.config__review import cli as review_config_cli
+from obs_flow_server.api import api
+from pull_requests.models import PullRequest, PullRequestReview, PullRequestRevision
+from staging.models import StagingBatch, StagingBatchRevision, StagingReview
+
+from reviews.models import BaseReview, ReviewConfig, ReviewScope
+from reviews.workflows import clear_needinfo, parse_reviewer
 
 
 class TestParseReviewer(TransactionTestCase):
@@ -204,21 +204,24 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         config_detail = res_data["data"]
         self.assertEqual(config_detail["project"], "openSUSE:Factory")
         self.assertEqual(config_detail["type"], "project")
-        self.assertEqual(config_detail["reviewer"], {
-            "type": "person",
-            "username": "darix",
-            "full_name": "Marcus Rueckert",
-            "email": "mrueckert@suse.com",
-            "is_active": True,
-        })
+        self.assertEqual(
+            config_detail["reviewer"],
+            {
+                "type": "person",
+                "username": "darix",
+                "full_name": "Marcus Rueckert",
+                "email": "mrueckert@suse.com",
+                "is_active": True,
+            },
+        )
         self.assertEqual(config_detail["depends_on"], [])
 
         # Verify database state
-        self.assertTrue(ReviewConfig.objects.filter(
-            project__name="openSUSE:Factory",
-            type="project",
-            reviewer_user__username="darix"
-        ).exists())
+        self.assertTrue(
+            ReviewConfig.objects.filter(
+                project__name="openSUSE:Factory", type="project", reviewer_user__username="darix"
+            ).exists()
+        )
 
     def test_review_config_add_requires_scope(self):
         """Verify that scope is mandatory in the API; only the CLI may default it."""
@@ -235,11 +238,13 @@ class TestReviewConfigEndpoints(TransactionTestCase):
             )
         self.assertGreaterEqual(response.status_code, 400)
         self.assertLess(response.status_code, 500)
-        self.assertFalse(ReviewConfig.objects.filter(
-            project__name="openSUSE:Factory",
-            type="project",
-            reviewer_user__username="darix",
-        ).exists())
+        self.assertFalse(
+            ReviewConfig.objects.filter(
+                project__name="openSUSE:Factory",
+                type="project",
+                reviewer_user__username="darix",
+            ).exists()
+        )
 
     def test_review_config_add_group(self):
         """Verify adding a review configuration for a group."""
@@ -258,11 +263,14 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         self.assertEqual(response.status_code, 200)
         res_data = response.json()
         config_detail = res_data["data"]
-        self.assertEqual(config_detail["reviewer"], {
-            "type": "group",
-            "name": "opensuse-review-team",
-            "email": None,
-        })
+        self.assertEqual(
+            config_detail["reviewer"],
+            {
+                "type": "group",
+                "name": "opensuse-review-team",
+                "email": None,
+            },
+        )
         self.assertEqual(config_detail["type"], "staging")
 
     def test_review_config_add_dynamic_role(self):
@@ -282,10 +290,13 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         self.assertEqual(response.status_code, 200)
         res_data = response.json()
         config_detail = res_data["data"]
-        self.assertEqual(config_detail["reviewer"], {
-            "type": "role",
-            "role": "maintainer",
-        })
+        self.assertEqual(
+            config_detail["reviewer"],
+            {
+                "type": "role",
+                "role": "maintainer",
+            },
+        )
         self.assertEqual(config_detail["type"], "package")
 
     def test_review_config_add_same_reviewer_different_type(self):
@@ -315,16 +326,16 @@ class TestReviewConfigEndpoints(TransactionTestCase):
             )
         self.assertEqual(response1.status_code, 200)
         self.assertEqual(response2.status_code, 200)
-        self.assertTrue(ReviewConfig.objects.filter(
-            project__name="openSUSE:Factory",
-            type="project",
-            reviewer_user__username="darix"
-        ).exists())
-        self.assertTrue(ReviewConfig.objects.filter(
-            project__name="openSUSE:Factory",
-            type="staging",
-            reviewer_user__username="darix"
-        ).exists())
+        self.assertTrue(
+            ReviewConfig.objects.filter(
+                project__name="openSUSE:Factory", type="project", reviewer_user__username="darix"
+            ).exists()
+        )
+        self.assertTrue(
+            ReviewConfig.objects.filter(
+                project__name="openSUSE:Factory", type="staging", reviewer_user__username="darix"
+            ).exists()
+        )
 
     def test_review_config_add_duplicate_fails(self):
         """Verify that adding a duplicate review configuration for the same reviewer and type fails."""
@@ -381,27 +392,33 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         self.assertEqual(response.status_code, 200)
         res_data = response.json()
         config_detail = res_data["data"]
-        self.assertEqual(config_detail["reviewer"], {
-            "type": "person",
-            "username": "dimstar",
-            "full_name": "Dominique Leuenberger",
-            "email": "dimstar@opensuse.org",
-            "is_active": True,
-        })
-        self.assertCountEqual(config_detail["depends_on"], [
+        self.assertEqual(
+            config_detail["reviewer"],
             {
                 "type": "person",
-                "username": "darix",
-                "full_name": "Marcus Rueckert",
-                "email": "mrueckert@suse.com",
+                "username": "dimstar",
+                "full_name": "Dominique Leuenberger",
+                "email": "dimstar@opensuse.org",
                 "is_active": True,
             },
-            {
-                "type": "group",
-                "name": "opensuse-review-team",
-                "email": None,
-            }
-        ])
+        )
+        self.assertCountEqual(
+            config_detail["depends_on"],
+            [
+                {
+                    "type": "person",
+                    "username": "darix",
+                    "full_name": "Marcus Rueckert",
+                    "email": "mrueckert@suse.com",
+                    "is_active": True,
+                },
+                {
+                    "type": "group",
+                    "name": "opensuse-review-team",
+                    "email": None,
+                },
+            ],
+        )
 
         # Verify database relations
         config = ReviewConfig.objects.get(reviewer_user__username="dimstar", type="project")
@@ -441,7 +458,11 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("Circular dependency detected", response.text)
         # Verify it was not saved
-        self.assertFalse(ReviewConfig.objects.filter(project__name="openSUSE:Factory", type="project", reviewer_user__username="admin").exists())
+        self.assertFalse(
+            ReviewConfig.objects.filter(
+                project__name="openSUSE:Factory", type="project", reviewer_user__username="admin"
+            ).exists()
+        )
 
     def test_review_config_validate_no_cycles_indirect(self):
         """Verify that multi-node indirect cycles raise ValueError."""
@@ -450,9 +471,24 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         u2 = User.objects.create(username="u2", username_lower="u2", account_type=User.AccountType.HUMAN)
         u3 = User.objects.create(username="u3", username_lower="u3", account_type=User.AccountType.HUMAN)
 
-        c1 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u1, scope=ReviewScope.objects.get(name="global"))
-        c2 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u2, scope=ReviewScope.objects.get(name="global"))
-        c3 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u3, scope=ReviewScope.objects.get(name="global"))
+        c1 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u1,
+            scope=ReviewScope.objects.get(name="global"),
+        )
+        c2 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u2,
+            scope=ReviewScope.objects.get(name="global"),
+        )
+        c3 = ReviewConfig.objects.create(
+            project=project,
+            type=ReviewConfig.ConfigType.PROJECT,
+            reviewer_user=u3,
+            scope=ReviewScope.objects.get(name="global"),
+        )
 
         # c2 depends on c1
         c2.depends_on.add(c1)
@@ -481,9 +517,7 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         )
 
         # List all
-        payload = {
-            "project": "openSUSE:Factory"
-        }
+        payload = {"project": "openSUSE:Factory"}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/review-config/list",
@@ -495,10 +529,7 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         self.assertEqual(len(configs), 4)
 
         # List filtered by type
-        payload = {
-            "project": "openSUSE:Factory",
-            "type": "package"
-        }
+        payload = {"project": "openSUSE:Factory", "type": "package"}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/review-config/list",
@@ -508,11 +539,14 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         res_data = response.json()
         configs = res_data["data"]
         self.assertEqual(len(configs), 1)
-        self.assertEqual(configs[0]["reviewer"], {
-            "type": "group",
-            "name": "opensuse-review-team",
-            "email": None,
-        })
+        self.assertEqual(
+            configs[0]["reviewer"],
+            {
+                "type": "group",
+                "name": "opensuse-review-team",
+                "email": None,
+            },
+        )
 
     def test_review_config_remove_by_reviewer(self):
         """Verify removing a review configuration by reviewer string."""
@@ -524,11 +558,7 @@ class TestReviewConfigEndpoints(TransactionTestCase):
             scope=ReviewScope.objects.get(name="global"),
         )
 
-        payload = {
-            "project": "openSUSE:Factory",
-            "type": "project",
-            "reviewer": "darix"
-        }
+        payload = {"project": "openSUSE:Factory", "type": "project", "reviewer": "darix"}
         with TestClient(api) as client:
             response = client.post(
                 "/api/v1/review-config/remove",
@@ -538,18 +568,19 @@ class TestReviewConfigEndpoints(TransactionTestCase):
         res_data = response.json()
         config_detail = res_data["data"]
         self.assertEqual(config_detail["id"], config.id)
-        self.assertEqual(config_detail["reviewer"], {
-            "type": "person",
-            "username": "darix",
-            "full_name": "Marcus Rueckert",
-            "email": "mrueckert@suse.com",
-            "is_active": True,
-        })
-        self.assertFalse(ReviewConfig.objects.filter(
-            project=project,
-            type="project",
-            reviewer_user__username="darix"
-        ).exists())
+        self.assertEqual(
+            config_detail["reviewer"],
+            {
+                "type": "person",
+                "username": "darix",
+                "full_name": "Marcus Rueckert",
+                "email": "mrueckert@suse.com",
+                "is_active": True,
+            },
+        )
+        self.assertFalse(
+            ReviewConfig.objects.filter(project=project, type="project", reviewer_user__username="darix").exists()
+        )
 
 
 class TestClientLibrary(TransactionTestCase):
@@ -560,8 +591,10 @@ class TestClientLibrary(TransactionTestCase):
             id=1,
             project="openSUSE:Factory",
             type="project",
-            reviewer=PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True),
-            depends_on=[]
+            reviewer=PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+            depends_on=[],
         )
         response_payload = ReviewConfigAddResponse(data=dto)
         mock_post.return_value = msgspec.json.encode(response_payload)
@@ -576,7 +609,12 @@ class TestClientLibrary(TransactionTestCase):
         )
         res = review_config_add(conn, req)
         self.assertEqual(res.data.id, 1)
-        self.assertEqual(res.data.reviewer, PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True))
+        self.assertEqual(
+            res.data.reviewer,
+            PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+        )
         mock_post.assert_called_once_with("/api/v1/review-config/add", data=msgspec.json.encode(req))
 
     @patch.object(Connection, "post")
@@ -586,21 +624,24 @@ class TestClientLibrary(TransactionTestCase):
             id=1,
             project="openSUSE:Factory",
             type="project",
-            reviewer=PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True),
-            depends_on=[]
+            reviewer=PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+            depends_on=[],
         )
         response_payload = ReviewConfigRemoveResponse(data=dto)
         mock_post.return_value = msgspec.json.encode(response_payload)
 
         conn = Connection(base_url="http://localhost:8000")
-        req = ReviewConfigRemoveRequest(
-            project="openSUSE:Factory",
-            type="project",
-            reviewer="darix"
-        )
+        req = ReviewConfigRemoveRequest(project="openSUSE:Factory", type="project", reviewer="darix")
         res = review_config_remove(conn, req)
         self.assertEqual(res.data.id, 1)
-        self.assertEqual(res.data.reviewer, PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True))
+        self.assertEqual(
+            res.data.reviewer,
+            PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+        )
         mock_post.assert_called_once_with("/api/v1/review-config/remove", data=msgspec.json.encode(req))
 
     @patch.object(Connection, "post")
@@ -610,20 +651,24 @@ class TestClientLibrary(TransactionTestCase):
             id=1,
             project="openSUSE:Factory",
             type="project",
-            reviewer=PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True),
-            depends_on=[]
+            reviewer=PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+            depends_on=[],
         )
         response_payload = ReviewConfigListResponse(data=[dto])
         mock_post.return_value = msgspec.json.encode(response_payload)
 
         conn = Connection(base_url="http://localhost:8000")
-        req = ReviewConfigListRequest(
-            project="openSUSE:Factory",
-            type="project"
-        )
+        req = ReviewConfigListRequest(project="openSUSE:Factory", type="project")
         res = review_config_list(conn, req)
         self.assertEqual(len(res.data), 1)
-        self.assertEqual(res.data[0].reviewer, PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True))
+        self.assertEqual(
+            res.data[0].reviewer,
+            PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+        )
         mock_post.assert_called_once_with("/api/v1/review-config/list", data=msgspec.json.encode(req))
 
 
@@ -650,15 +695,16 @@ class TestCLIManagement(TransactionTestCase):
             id=1,
             project="openSUSE:Factory",
             type="project",
-            reviewer=PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True),
-            depends_on=[]
+            reviewer=PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+            depends_on=[],
         )
         mock_add.return_value = ReviewConfigAddResponse(data=dto)
 
         runner = CliRunner()
         result = runner.invoke(
-            review_config_cli,
-            ["add", "--project", "openSUSE:Factory", "--type", "project", "--user", "darix"]
+            review_config_cli, ["add", "--project", "openSUSE:Factory", "--type", "project", "--user", "darix"]
         )
         self.assertEqual(result.exit_code, 0)
         self.assertIn("ID", result.output)
@@ -673,15 +719,16 @@ class TestCLIManagement(TransactionTestCase):
             id=1,
             project="openSUSE:Factory",
             type="project",
-            reviewer=PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True),
-            depends_on=[]
+            reviewer=PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+            depends_on=[],
         )
         mock_remove.return_value = ReviewConfigRemoveResponse(data=dto)
 
         runner = CliRunner()
         result = runner.invoke(
-            review_config_cli,
-            ["remove", "--project", "openSUSE:Factory", "--type", "project", "--user", "darix"]
+            review_config_cli, ["remove", "--project", "openSUSE:Factory", "--type", "project", "--user", "darix"]
         )
         self.assertEqual(result.exit_code, 0)
         self.assertIn("ID", result.output)
@@ -696,16 +743,15 @@ class TestCLIManagement(TransactionTestCase):
             id=1,
             project="openSUSE:Factory",
             type="project",
-            reviewer=PersonReviewerDTO(username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True),
-            depends_on=[]
+            reviewer=PersonReviewerDTO(
+                username="darix", full_name="Marcus Rueckert", email="mrueckert@suse.com", is_active=True
+            ),
+            depends_on=[],
         )
         mock_list.return_value = ReviewConfigListResponse(data=[dto])
 
         runner = CliRunner()
-        result = runner.invoke(
-            review_config_cli,
-            ["list", "--project", "openSUSE:Factory"]
-        )
+        result = runner.invoke(review_config_cli, ["list", "--project", "openSUSE:Factory"])
         self.assertEqual(result.exit_code, 0)
         self.assertIn("ID", result.output)
         self.assertIn("1", result.output)
@@ -715,6 +761,7 @@ class TestCLIManagement(TransactionTestCase):
 
 class TestReviewScopeModelGuard(TestCase):
     """Model-level protection of the reserved 'global' scope."""
+
     fixtures = ["global_scope.json"]
 
     def test_global_scope_cannot_be_modified(self):
@@ -878,9 +925,7 @@ class TestScopeMatching(TestCase):
         self.assertFalse(scope.is_file_in_scope("docs/readme.md"))
 
     def test_is_file_in_scope_exclude_wins(self):
-        scope = ReviewScope.objects.create(
-            name="all-but-docs", include_globs=["**/*"], exclude_globs=["docs/*.md"]
-        )
+        scope = ReviewScope.objects.create(name="all-but-docs", include_globs=["**/*"], exclude_globs=["docs/*.md"])
         self.assertTrue(scope.is_file_in_scope("src/main.py"))
         self.assertFalse(scope.is_file_in_scope("docs/readme.md"))
 
@@ -896,9 +941,7 @@ class TestScopeMatching(TestCase):
 class TestScopeProvisioningPR(TestCase):
     def setUp(self):
         self.project = Project.objects.create(name="test:scope-pr")
-        self.git_mapping = GitMapping.objects.create(
-            owner="test", repo="repo", branch="main", project=self.project
-        )
+        self.git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=self.project)
         self.author = User.objects.create(
             username="author_scope", username_lower="author_scope", account_type=User.AccountType.HUMAN
         )
@@ -974,8 +1017,16 @@ class TestScopeProvisioningPR(TestCase):
         rev2 = PullRequestRevision.objects.create(
             pull_request=pr, revision_number=2, head_sha="2222", base_sha="0000", fingerprint="fp2", is_draft=False
         )
-        with patch("pull_requests.models.PullRequestRevision.get_changed_files", return_value={"src/main.py", "docs/readme.md"}), \
-             patch("pull_requests.models.PullRequestRevision.get_inter_revision_changed_files", return_value={"docs/readme.md"}):
+        with (
+            patch(
+                "pull_requests.models.PullRequestRevision.get_changed_files",
+                return_value={"src/main.py", "docs/readme.md"},
+            ),
+            patch(
+                "pull_requests.models.PullRequestRevision.get_inter_revision_changed_files",
+                return_value={"docs/readme.md"},
+            ),
+        ):
             provision_reviews_for_revision(rev2)
         rev2_review = rev2.reviews.first()
         self.assertTrue(rev2_review.is_inherited)
@@ -999,8 +1050,14 @@ class TestScopeProvisioningPR(TestCase):
         rev2 = PullRequestRevision.objects.create(
             pull_request=pr, revision_number=2, head_sha="2222", base_sha="0000", fingerprint="fp2", is_draft=False
         )
-        with patch("pull_requests.models.PullRequestRevision.get_changed_files", return_value={"src/main.py", "src/new.py"}), \
-             patch("pull_requests.models.PullRequestRevision.get_inter_revision_changed_files", return_value={"src/new.py"}):
+        with (
+            patch(
+                "pull_requests.models.PullRequestRevision.get_changed_files", return_value={"src/main.py", "src/new.py"}
+            ),
+            patch(
+                "pull_requests.models.PullRequestRevision.get_inter_revision_changed_files", return_value={"src/new.py"}
+            ),
+        ):
             provision_reviews_for_revision(rev2)
         rev2_review = rev2.reviews.first()
         self.assertFalse(rev2_review.is_inherited)
@@ -1029,8 +1086,10 @@ class TestScopeProvisioningPR(TestCase):
         rev2 = PullRequestRevision.objects.create(
             pull_request=pr, revision_number=2, head_sha="2222", base_sha="0000", fingerprint="fp2", is_draft=False
         )
-        with patch("pull_requests.models.PullRequestRevision.get_changed_files", return_value={"docs/readme.md"}), \
-             patch("pull_requests.models.PullRequestRevision.get_inter_revision_changed_files", return_value=set()):
+        with (
+            patch("pull_requests.models.PullRequestRevision.get_changed_files", return_value={"docs/readme.md"}),
+            patch("pull_requests.models.PullRequestRevision.get_inter_revision_changed_files", return_value=set()),
+        ):
             provision_reviews_for_revision(rev2)
         rev2_review = rev2.reviews.first()
         # Different scope identity -> no inheritance, fresh PENDING under the new scope.
@@ -1042,9 +1101,7 @@ class TestScopeProvisioningPR(TestCase):
 class TestForwardPropagation(TestCase):
     def setUp(self):
         self.project = Project.objects.create(name="test:propagation")
-        self.git_mapping = GitMapping.objects.create(
-            owner="test", repo="repo", branch="main", project=self.project
-        )
+        self.git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=self.project)
         self.author = User.objects.create(
             username="author_prop", username_lower="author_prop", account_type=User.AccountType.HUMAN
         )
@@ -1095,7 +1152,7 @@ class TestForwardPropagation(TestCase):
         r2.refresh_from_db()
         r3.refresh_from_db()
         self.assertEqual(r2.state, PullRequestReview.State.ACCEPTED)  # propagated
-        self.assertEqual(r3.state, PullRequestReview.State.PENDING)   # stopped at non-inherited
+        self.assertEqual(r3.state, PullRequestReview.State.PENDING)  # stopped at non-inherited
         self.assertEqual([r.revision_id for r in propagated], [rev2.id])
 
     def test_propagation_stops_at_first_non_inherited(self):

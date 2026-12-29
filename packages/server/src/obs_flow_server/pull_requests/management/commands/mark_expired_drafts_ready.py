@@ -1,11 +1,12 @@
 import logging
+
 from django.core.management.base import BaseCommand
 from django.utils import timezone
+from staging.models import StagingBatchRevision
+from staging.workflows import mark_staging_ready_for_review
 
 from pull_requests.models import PullRequestRevision
 from pull_requests.workflows import mark_ready_for_review
-from staging.models import StagingBatchRevision
-from staging.workflows import mark_staging_ready_for_review
 
 logger = logging.getLogger(__name__)
 

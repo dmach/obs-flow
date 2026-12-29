@@ -1,10 +1,11 @@
 import urllib.parse
+
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import render
 
-from core.models import GitMapping
 from core.forms import GitMappingFilterForm
+from core.models import GitMapping
 
 
 def home(request):
@@ -47,25 +48,19 @@ def git_mapping_list(request):
                 qs = qs.filter(branch__icontains=branch)
         if project:
             if project_exact:
-                qs = qs.filter(
-                    Q(project__name__iexact=project) |
-                    Q(package__project__name__iexact=project)
-                )
+                qs = qs.filter(Q(project__name__iexact=project) | Q(package__project__name__iexact=project))
             else:
-                qs = qs.filter(
-                    Q(project__name__icontains=project) |
-                    Q(package__project__name__icontains=project)
-                )
+                qs = qs.filter(Q(project__name__icontains=project) | Q(package__project__name__icontains=project))
         if package:
             if package_exact:
                 qs = qs.filter(package__name__iexact=package)
             else:
                 qs = qs.filter(package__name__icontains=package)
 
-    allowed_sorts = ['id', 'owner', 'repo', 'branch', 'project__name', 'package__name']
-    sort_param = request.GET.get('sort', '-id')
-    if sort_param.lstrip('-') not in allowed_sorts:
-        sort_param = '-id'
+    allowed_sorts = ["id", "owner", "repo", "branch", "project__name", "package__name"]
+    sort_param = request.GET.get("sort", "-id")
+    if sort_param.lstrip("-") not in allowed_sorts:
+        sort_param = "-id"
 
     qs = qs.order_by(sort_param)
 
@@ -74,10 +69,10 @@ def git_mapping_list(request):
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
 
-    base_params = {k: v for k, v in request.GET.items() if k not in ['page', 'sort'] and v}
+    base_params = {k: v for k, v in request.GET.items() if k not in ["page", "sort"] and v}
     base_query = "&" + urllib.parse.urlencode(base_params) if base_params else ""
 
-    page_params = {k: v for k, v in request.GET.items() if k != 'page' and v}
+    page_params = {k: v for k, v in request.GET.items() if k != "page" and v}
     filter_query = "&" + urllib.parse.urlencode(page_params) if page_params else ""
 
     return render(
