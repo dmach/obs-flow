@@ -10,7 +10,7 @@ No glass, glows, gradients, display type, web fonts.
 
 - **No Node.js, no build step, no dependencies.** CSS and JS are static files. htmx is vendored in `static/vendor/htmx/`.
 - **No classes in templates.** CSS targets elements, ARIA attributes and structure (parent/child).
-  Exceptions are hooks owned by other code (`htmx-*` classes, `debounce-countdown` / `countdown-timer` JS hooks),
+  Exceptions are hooks owned by other code (`htmx-*` classes, `debounce-countdown` / `countdown-timer` JS hooks; `data-copy`, `data-select-all`, `data-clean-url` data hooks handled in `flow.js`),
   and a few structural helpers where HTML lacks a native element: `.icon` (for SVG sizing), `.tabs` and `.tab-content` (for CSS-only tab panels).
 - **Two extension attributes, nothing else:**
   - `data-variant`: `primary | danger | success | warning`
@@ -64,7 +64,7 @@ Base size is the user's preference (12–20px, default 14px), set as `font-size`
 | `code`, `pre` | 0.857rem mono | 400 |
 
 `<h1>Fix build <small>#123</small></h1>`: `small` inside `h1` inherits the size, weight 300, muted.
-`<small>` is the muted-text element everywhere (metadata, "unknown", "-", help text). Errors: `<small role="alert">` / `<p role="alert">` (red).
+`<small>` is the muted-text element everywhere (metadata, "unknown", an empty value as `<small>-</small>`, help text). `thead` cells always have `scope="col"`. Errors: `<small role="alert">` / `<p role="alert">` (red).
 `p` directly after a page title row is muted (page description).
 
 Spacing: 0.25 / 0.5 / 0.75 / 1 / 1.5 / 2.5rem. Block elements carry `margin-bottom: 1rem`, nothing else adds top margins.
@@ -74,7 +74,7 @@ Spacing: 0.25 / 0.5 / 0.75 / 1 / 1.5 / 2.5rem. Block elements carry `margin-bott
 | Markup | Looks like |
 |---|---|
 | `body > header` | App header bar (below) |
-| `main` | Content column, max 1280px, 1rem side padding |
+| `main` | Content column, full page width, side padding `--flow-gutter` (1.5rem), no max-width |
 | `main > header` | Page title row: `h1` left, actions right |
 | `main > section > h1 + p` | Home intro: large muted line |
 | `main > details` | Filter panel box |
@@ -109,13 +109,13 @@ Spacing: 0.25 / 0.5 / 0.75 / 1 / 1.5 / 2.5rem. Block elements carry `margin-bott
 
 ### App header
 
-`body > header`: `--flow-bg-subtle` bar, 1px bottom border. Two rows inside a 1280px column:
+`body > header`: `--flow-bg-subtle` bar, 1px bottom border. Two rows inside the full page width (1.5rem side padding):
 
 - **Top row** (`header > div`, min-height 3.5rem): brand `a` (inline `svg` 2rem + text, 1.143rem/600) left; `nav[aria-label=Account]` right.
 - **Tabs** (`nav[aria-label=Main]`): links with 16px octicon + text, padding `0.375rem 0.5rem`, radius 6px, hover `--flow-bg-hover`.
   Current tab: `aria-current="page"`, weight 600, 2px accent underline. Wraps onto more rows when too narrow (nothing is ever cut off).
 - **Account dropdown:** `details > summary + ul`, bordered summary, menu is right-aligned, radius 12px, overlay shadow. `▾` is added by CSS.
-- Octicons are black SVGs: inverted in dark mode by a `header img` rule.
+- Octicons are black SVGs: inverted in dark mode by a `.icon` rule (everywhere, not only in the header).
 
 ### Logo
 
@@ -184,6 +184,7 @@ The values come from a closed set, so templates may print `data-state="{{ x.stat
 ### Notices and toasts
 
 - **Notice:** `<div role="status">` (blue) or with `data-variant="success|warning|danger"`. 1px border, 6px radius, 1rem padding, optional `h3` (1rem).
+- **Notice with a control** (`div[role=status]` containing a `form`, e.g. the diff revision picker): text left, control right on one row; wraps when narrow. The control's own `hx-get` / `hx-trigger="change"` reloads the content, no submit button.
 - **Toast:** server-rendered from Django messages: `<div aria-live="polite"><output data-variant="…">msg</output></div>` as a direct child of `body`, fixed bottom-right.
   Neutral card with a 4px left border in the variant colour (default accent). Hides itself via one CSS animation after 5s.
   `toasts.html` maps the Django tag `error` to `danger`.
@@ -194,6 +195,7 @@ The values come from a closed set, so templates may print `data-state="{{ x.stat
 Forms nested directly in articles (`article > form > footer`) have top spacing and a divider border before the action buttons.
 Standalone button links (`article > a[role="button"]`, `.tab-content > a[role="button"]`) are right-aligned to match form footers.
 Empty state: `<article data-empty><h3>No … found</h3><p>…</p></article>`: centred, muted, 2rem padding.
+Always rendered with `{% include "partials/empty_state.html" with title="…" hint="…" %}`; list pages pass `reset=base_query` instead of `hint` to offer a filter reset. Don't hand-write `data-empty` articles.
 
 ### Tabs (in-page)
 
@@ -211,7 +213,7 @@ Supports up to 3 tabs via the `~` sibling selector. Labels act as tab headers wi
 
 ### Icons
 
-SVGs use `class="icon"` to set standard sizing (1.15rem × 1.15rem) and `fill: currentColor`.
+SVGs use `class="icon"` to set standard sizing (1.15rem × 1.15rem) and `fill: currentColor`. Decorative icons have `alt=""`; a button with only an icon carries `aria-label`.
 
 ### Filter panel
 
@@ -220,7 +222,8 @@ Open when a filter is active. Actions in `form > footer`: Reset (default), Apply
 
 ### Dialog
 
-`<dialog open><form method="dialog" id="…-close"></form><article>…</article></dialog>`, inserted into `#modal-container` by htmx.
+`<dialog open><form method="dialog" id="…-close" hx-get="{% url 'home' %}" hx-select="#modal-container" hx-target="#modal-container" hx-swap="innerHTML" hx-trigger="submit, keyup[key=='Escape'] from:body"></form><article>…</article></dialog>`, inserted into `#modal-container` by htmx.
+Every dialog closes the same way: the close form re-fetches an empty `#modal-container` via htmx (on Cancel submit and on Escape). Cancel is `<button form="…-close">`.
 `dialog[open]` is a fixed full-screen overlay (`--flow-backdrop`, no blur), `article` centred, max 40rem, radius 12px, overlay shadow.
 Header `h3` is 1rem. Buttons live in `article > footer`; a submit that belongs to an inner form is placed in that form's own `footer` or uses `form="id"`. Close: Escape and Cancel.
 
@@ -233,7 +236,7 @@ Header `h3` is 1rem. Buttons live in `article > footer`; a submit that belongs t
 </div>
 ```
 
-The main column is `3 1 28rem`, the sidebar `1 1 14rem`; they wrap when narrow, so there is no media query.
+The sidebar has a static width (`0 0 25rem`, 350px); the main column takes the rest (`1 1 20rem`); they wrap when narrow, so there is no media query.
 `aside` is only used in this layout (the grid rule is `div:has(> aside)`).
 Sidebar sections: bottom 1px border (not on the last), `h4` 0.857rem muted, values 1rem. Action forms: a single full-width button.
 
@@ -247,6 +250,18 @@ Disabled items are `<span aria-disabled="true">`. Links show a border on hover.
 
 `code`: mono 0.857rem, `--flow-bg-hover`, padding `0.2em 0.4em`. `pre > code`: block on `--flow-bg-subtle`, border, scrolls horizontally.
 SHAs: 8 chars, fingerprints: 12.
+
+### Diff viewer
+
+`<table data-diff>` inside an `article` (file box). A `<colgroup>` of three `<col>` fixes the layout (two 3.5rem line-number gutters, code takes the rest), so gutters are identical in every file.
+Rows are marked `data-line="hunk|add|del|ctx"`; review threads are `<tr data-thread><td colspan="3">` and reset the gutter/code cell styling (they are `:first-child` and `:last-child`).
+The `+` comment trigger is a `details > summary` inside a line-number cell, shown on row hover; its form is posted with htmx and the response row is inserted after the line (`hx-swap="afterend"`).
+Revision picker, comment forms and thread actions are htmx only (`hx-on::after:swap` resets the form); no inline JS.
+
+### Page header band
+
+Project and package pages put `breadcrumb`, title and `nav[aria-label=Subnav]` in a full-bleed band (`.page-header`) directly under the app header.
+The band's background and bottom rule run edge to edge; its content spans the full page width (1.5rem side padding). Tabs overlap the rule with a 2px accent underline.
 
 ### Footer
 
@@ -274,7 +289,7 @@ SHAs: 8 chars, fingerprints: 12.
 - Update this file in the same commit as any `flow.css` change.
 
 **Don't**
-- No `class` attributes (except htmx and JS hooks), no inline styles, no ids in selectors.
+- No `class` attributes (except htmx and JS hooks), no inline styles or inline event handlers (`onclick`, `onchange`, `onsubmit`), no ids in selectors.
 - No `!important`, `@layer`, `@media` other than the 768px table cards, reduced motion and the dark-mode icon inversion.
 - No gradients, glows, blur, zebra rows, card shadows, web fonts, CDN assets.
 - No green buttons for destructive actions; no blue buttons; no green links.

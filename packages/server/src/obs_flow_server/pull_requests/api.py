@@ -1,37 +1,52 @@
-import msgspec
-from asgiref.sync import sync_to_async
-from django.conf import settings
-from django.http import HttpResponseBadRequest, HttpResponseServerError
+from datetime import timedelta
 
+import msgspec
+from accounts.helpers import build_user_dto, get_authenticated_user
+from accounts.models import User
+from asgiref.sync import sync_to_async
+from core.models import Package, Project
+from django.conf import settings
+from django.db import transaction
+from django.http import HttpResponseBadRequest, HttpResponseServerError
+from django.utils import timezone
 from obs_flow_common.messages import (
-    PRSyncRequest,
-    PRReadyForReviewRequest,
-    PRReadyForReviewResponse,
     PRConvertToDraftRequest,
     PRConvertToDraftResponse,
+    PRCreateRequest,
+    PRCreateResponse,
+    PRDetail,
     PRMergeRequest,
     PRMergeResponse,
-    PRReviewShowRequest,
-    PRReviewShowResponse,
+    PRReadyForReviewRequest,
+    PRReadyForReviewResponse,
     PRReviewActionResponse,
     PRReviewApproveRequest,
+    PRReviewClearNeedInfoRequest,
     PRReviewDeclineRequest,
     PRReviewNeedInfoRequest,
-    PRReviewClearNeedInfoRequest,
     PRReviewReopenRequest,
+    PRReviewShowRequest,
+    PRReviewShowResponse,
+    PRSyncRequest,
 )
 from obs_flow_server.api import api
+from reviews.workflows import (
+    apply_review_action,
+    clear_needinfo,
+    get_or_create_review,
+    parse_reviewer,
+    review_to_detail,
+)
 
-from accounts.helpers import get_authenticated_user
-from pull_requests.models import PullRequest, PullRequestReview
+from pull_requests.models import PullRequest, PullRequestReview, PullRequestRevision
 from pull_requests.workflows import (
     mark_draft,
     mark_ready_for_review,
     merge_pull_requests,
     pr_to_detail,
+    provision_reviews_for_revision,
     sync_pull_request,
 )
-from reviews.workflows import apply_review_action, clear_needinfo, get_or_create_review, parse_reviewer, review_to_detail
 
 
 @api.post("/api/v1/pr_review/show")
@@ -124,6 +139,60 @@ def reopen_review_endpoint(payload: PRReviewReopenRequest, request):
 
     res = PRReviewActionResponse(pull_request_id=payload.pull_request_id, review=review_to_detail(review))
     return msgspec.structs.asdict(res)
+
+
+def build_pr_detail(pr: PullRequest) -> PRDetail:
+    latest_revision = pr.revisions.order_by("-revision_number").first()
+    return PRDetail(
+        id=pr.formatted_id,
+        title=pr.title,
+        state=pr.state,
+        is_draft=pr.is_draft,
+        is_mergeable=pr.is_mergeable,
+        author=build_user_dto(pr.author),
+        latest_revision=latest_revision.revision_number if latest_revision else 1,
+        head_sha=latest_revision.head_sha if latest_revision else "",
+        base_sha=latest_revision.base_sha if latest_revision else "",
+    )
+
+
+@api.post("/api/v1/pr/create")
+async def create_pull_request_endpoint(payload: PRCreateRequest, request):
+    def do_create():
+        from pull_requests.services import create_pull_request
+
+        author = get_authenticated_user(request)
+        try:
+            target_project = Project.objects.get(name=payload.target_project)
+        except Project.DoesNotExist:
+            raise ValueError(f"Target project '{payload.target_project}' does not exist")
+
+        target_package = None
+        if payload.target_package:
+            try:
+                target_package = Package.objects.get(project=target_project, name=payload.target_package)
+            except Package.DoesNotExist:
+                raise ValueError(
+                    f"Target package '{payload.target_package}' does not exist in project '{payload.target_project}'"
+                )
+
+        with transaction.atomic():
+            pr = create_pull_request(
+                author=author,
+                target_project=target_project,
+                target_package=target_package,
+                title=payload.title,
+                source_owner=payload.source_owner,
+                source_repo=payload.source_repo,
+                source_branch=payload.source_branch,
+                is_draft=payload.is_draft,
+                # The request defaults both SHAs to an all-zero placeholder; resolve those from the repos.
+                head_sha=payload.head_sha if payload.head_sha.strip("0") else "",
+                base_sha=payload.base_sha if payload.base_sha.strip("0") else "",
+            )
+        return msgspec.structs.asdict(PRCreateResponse(pull_request=build_pr_detail(pr)))
+
+    return await sync_to_async(do_create)()
 
 
 @api.post("/api/v1/pr/sync")

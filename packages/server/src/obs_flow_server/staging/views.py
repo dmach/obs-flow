@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from core.htmx import close_modal_and_refresh
+from core.models import Project
 from pull_requests.models import PullRequest
 from staging.models import StagingBatch
 from staging.forms import StagingBatchFilterForm
@@ -22,9 +23,8 @@ from staging.workflows import (
 )
 
 
-def staging_list(request):
+def get_staging_list_context(request, qs):
     form = StagingBatchFilterForm(request.GET)
-    qs = StagingBatch.objects.select_related("project", "author").all().order_by("-id")
 
     if form.is_valid():
         target_owner = form.cleaned_data.get("target_owner")
@@ -90,10 +90,11 @@ def staging_list(request):
             else:
                 qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__owner__icontains=pr_target_owner)
         if pr_target_repo:
-            if pr_target_repo_exact:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__iexact=pr_target_repo)
-            else:
-                qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__icontains=pr_target_repo)
+            if target_repo := pr_target_repo:
+                if pr_target_repo_exact:
+                    qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__iexact=target_repo)
+                else:
+                    qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__repo__icontains=target_repo)
         if pr_target_branch:
             if pr_target_branch_exact:
                 qs = qs.filter(revisions__revision_pull_requests__pull_request_revision__pull_request__target__branch__iexact=pr_target_branch)
@@ -120,18 +121,29 @@ def staging_list(request):
     page_params = {k: v for k, v in request.GET.items() if k != 'page' and v}
     filter_query = "&" + urllib.parse.urlencode(page_params) if page_params else ""
 
-    return render(
-        request,
-        "staging/staging_list.html",
-        {
-            "form": form,
-            "page_obj": page_obj,
-            "filter_query": filter_query,
-            "base_query": base_query,
-            "current_sort": sort_param,
-            "total_count": paginator.count,
-        }
-    )
+    return {
+        "form": form,
+        "page_obj": page_obj,
+        "filter_query": filter_query,
+        "base_query": base_query,
+        "current_sort": sort_param,
+        "total_count": paginator.count,
+    }
+
+
+def staging_list(request):
+    qs = StagingBatch.objects.select_related("project", "author").all()
+    context = get_staging_list_context(request, qs)
+    return render(request, "staging/staging_list.html", context)
+
+
+def project_staging_list(request, project_name):
+    project = get_object_or_404(Project.objects.select_related("org"), name=project_name)
+    qs = StagingBatch.objects.select_related("project", "author").filter(project=project)
+    context = get_staging_list_context(request, qs)
+    context["project"] = project
+    context["active_tab"] = "staging"
+    return render(request, "core/project_staging_list.html", context)
 
 
 def staging_detail(request, batch_id):
@@ -157,6 +169,8 @@ def staging_detail(request, batch_id):
     reviews = latest_revision.reviews.all() if latest_revision else []
     can_merge = validate_staging_merge(batch) == []
 
+    comments = batch.comments.select_related("author").order_by("created_at")
+
     return render(
         request,
         "staging/staging_detail.html",
@@ -167,6 +181,7 @@ def staging_detail(request, batch_id):
             "pull_requests_data": pull_requests_data,
             "reviews": reviews,
             "can_merge": can_merge,
+            "comments": comments,
         },
     )
 

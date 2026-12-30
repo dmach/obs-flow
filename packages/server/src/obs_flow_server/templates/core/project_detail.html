@@ -1,0 +1,49 @@
+{% extends "core/project_base.html" %}
+
+{% block project_content %}
+<div>
+    <div>
+        <section>
+            <h2>Packages <small>({{ packages|length }})</small></h2>
+            {% if packages %}
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Package</th>
+                            <th scope="col">Forked From</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pkg in packages %}
+                            <tr>
+                                <th scope="row" data-label="Package">
+                                    <a href="{{ pkg.get_absolute_url }}">{{ pkg.name }}</a>
+                                </th>
+                                <td data-label="Forked From">
+                                    {% if pkg.forked_from %}
+                                        <a href="{{ pkg.forked_from.get_absolute_url }}">{{ pkg.forked_from }}</a>
+                                    {% else %}
+                                        <small>-</small>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}
+                {% include "partials/empty_state.html" with title="No packages found" hint="This project has no packages." %}
+            {% endif %}
+        </section>
+    </div>
+
+    <aside>
+        <section>
+            <h4>Project Information</h4>
+            <p><small>Organization:</small><br><strong>{{ project.org.name|default:"None" }}</strong></p>
+            <p><small>Branch Name:</small><br><code>{{ project.branch_name|default:"None" }}</code></p>
+            <p><small>Workflow Type:</small><br><strong>{{ project.get_workflow_type_display }}</strong></p>
+            <p><small>Review Debounce:</small><br><strong>{{ project.effective_review_debounce_minutes }} min</strong></p>
+        </section>
+    </aside>
+</div>
+{% endblock %}

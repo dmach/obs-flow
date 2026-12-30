@@ -1,0 +1,115 @@
+{% load static %}
+
+<div>
+    <div role="status">
+        <div>
+            <strong>{{ files_count }} changed file{{ files_count|pluralize }}</strong>
+            with <data data-variant="success">+{{ total_additions }}</data> and <data data-variant="danger">-{{ total_deletions }}</data>
+        </div>
+        {% if revisions and revisions|length > 1 %}
+            <div>
+                <form method="get" action="{{ pr.files_changed_url }}">
+                    <label for="rev-select">Revision</label>
+                    <select id="rev-select" name="rev" hx-get="{{ pr.files_changed_url }}" hx-trigger="change" hx-target="main" hx-select="main" hx-swap="outerHTML" hx-push-url="true">
+                        {% for rev in revisions %}
+                            <option value="{{ rev.revision_number }}" {% if rev.id == current_revision.id %}selected{% endif %}>
+                                Rev {{ rev.revision_number }} ({{ rev.fingerprint|slice:":8" }}){% if forloop.first %} (latest){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </form>
+            </div>
+        {% endif %}
+    </div>
+
+    {% for file in files %}
+        <article>
+            <header>
+                <div>
+                    <img class="icon" src="{% static 'vendor/octicons/file-16.svg' %}" alt="" />
+                    {% if file.status == "renamed" %}
+                        <small>{{ file.old_path }} &rarr;</small>
+                    {% endif %}
+                    <strong>{{ file.path }}</strong>
+                    {% if file.status == "added" %}
+                        <mark data-variant="success">added</mark>
+                    {% elif file.status == "deleted" %}
+                        <mark data-variant="danger">deleted</mark>
+                    {% elif file.status == "renamed" %}
+                        <mark data-variant="warning">renamed</mark>
+                    {% endif %}
+                </div>
+                <div>
+                    {% if not file.is_binary %}
+                        <data data-variant="success">+{{ file.additions }}</data>
+                        <data data-variant="danger">-{{ file.deletions }}</data>
+                    {% endif %}
+                </div>
+            </header>
+
+            {% if file.is_binary %}
+                {% include "partials/empty_state.html" with title="Binary file not shown" %}
+            {% elif file.lines %}
+                <table data-diff>
+                    <colgroup><col><col><col></colgroup>
+                    <tbody>
+                        {% for line in file.lines %}
+                            {% if line.type == 'hunk' %}
+                                <tr data-line="hunk">
+                                    <td colspan="2">...</td>
+                                    <td>{{ line.text }}</td>
+                                </tr>
+                            {% elif line.type == 'add' %}
+                                <tr data-line="add">
+                                    <td></td>
+                                    <td>
+                                        {{ line.new_no }}
+                                        {% include "pull_requests/partials/_inline_comment_trigger.html" with line_no=line.new_no %}
+                                    </td>
+                                    <td>+ {{ line.text }}</td>
+                                </tr>
+                            {% elif line.type == 'del' %}
+                                <tr data-line="del">
+                                    <td>
+                                        {{ line.old_no }}
+                                        {% include "pull_requests/partials/_inline_comment_trigger.html" with line_no=line.old_no %}
+                                    </td>
+                                    <td></td>
+                                    <td>- {{ line.text }}</td>
+                                </tr>
+                            {% else %}
+                                <tr data-line="ctx">
+                                    <td>{{ line.old_no }}</td>
+                                    <td>
+                                        {{ line.new_no }}
+                                        {% include "pull_requests/partials/_inline_comment_trigger.html" with line_no=line.new_no %}
+                                    </td>
+                                    <td>  {{ line.text }}</td>
+                                </tr>
+                            {% endif %}
+
+                            {% for thread in line.threads %}
+                                <tr data-thread>
+                                    <td colspan="3">
+                                        {% if thread.is_outdated %}
+                                            <details>
+                                                <summary><small>Outdated comment on Rev {{ thread.original_revision.revision_number }}</small></summary>
+                                                {% include "pull_requests/partials/_review_thread.html" %}
+                                            </details>
+                                        {% else %}
+                                            {% include "pull_requests/partials/_review_thread.html" %}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}
+                {% include "partials/empty_state.html" with title="Empty file" hint="No changes to show." %}
+            {% endif %}
+        </article>
+    {% empty %}
+        {% include "partials/empty_state.html" with title="No changed files found" hint="This pull request has no file changes." %}
+    {% endfor %}
+</div>

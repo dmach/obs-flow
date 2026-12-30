@@ -14,6 +14,17 @@ reset-db: ## Reset the database and recreate migrations
 	uv run --package obs-flow-server python packages/server/src/obs_flow_server/manage.py loaddata packages/server/src/obs_flow_server/core/fixtures/opensuse_data.json
 	@echo -e "\n\nTest users: admin, darix, factory-auto, dimstar. All have password 'a'. Tokens: flow-<username>"
 
+.PHONY: reset-data
+reset-data:
+	rm -rf ./packages/server/src/obs_flow_server/git_repos/*
+
+.PHONY: setup-demo
+setup-demo: reset-data reset-db
+	./scripts/populate_test_data.sh
+
+.PHONY: demo
+demo: setup-demo run
+
 .PHONY: run
 run: ## Run the django-bolt server in development mode
 	uv run --package obs-flow-server python packages/server/src/obs_flow_server/manage.py runbolt --dev
@@ -25,7 +36,7 @@ dbshell: ## Open a database shell
 .PHONY: test
 test: ## Run all tests (pytest and Django tests)
 	uv run --all-packages pytest
-	PYTHONPATH=packages/server/src/obs_flow_server uv run --all-packages python packages/server/src/obs_flow_server/manage.py test accounts core reviews pull_requests staging bookmarks
+	PYTHONPATH=packages/server/src/obs_flow_server uv run --all-packages python packages/server/src/obs_flow_server/manage.py test accounts core reviews pull_requests staging bookmarks git_transport
 
 .PHONY: completions
 completions: ## Generate shell completion scripts for obs-flow-cli

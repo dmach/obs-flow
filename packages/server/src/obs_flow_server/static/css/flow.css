@@ -46,6 +46,7 @@
 	--flow-shadow: 0 0 0 1px var(--flow-border), 0 8px 24px 0 light-dark(#25292e1f, #010409);
 
 	--flow-radius: 6px;
+	--flow-gutter: 1.5rem;
 }
 
 /* Variants only set two helper properties; elements decide how to use them. */
@@ -151,7 +152,7 @@ a:hover {
 }
 
 :focus-visible {
-B	outline: 2px solid var(--flow-fg-accent);
+	outline: 2px solid var(--flow-fg-accent);
 	outline-offset: 1px;
 }
 
@@ -361,20 +362,22 @@ body > header {
 	background: var(--flow-bg-subtle);
 }
 body > header > *,
+.page-header > *,
 main,
 body > footer {
-	max-width: 1280px;
-	margin-inline: auto;
-	padding-inline: 1rem;
+	padding-inline: var(--flow-gutter);
 }
 
 /* Top row: brand left, account right. */
 body > header > div {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.5rem;
 	min-height: 3.5rem;
+}
+body > header nav[aria-label="Account"] {
+	margin-left: auto;
 }
 body > header > div > a {
 	display: inline-flex;
@@ -388,7 +391,8 @@ body > header > div > a:hover {
 	text-decoration: none;
 }
 
-header nav > ul {
+header nav > ul,
+nav[aria-label="Subnav"] > ul {
 	display: flex;
 	gap: 0.25rem;
 	margin: 0;
@@ -396,6 +400,7 @@ header nav > ul {
 	list-style: none;
 }
 header nav a,
+nav[aria-label="Subnav"] a,
 header summary {
 	display: flex;
 	align-items: center;
@@ -406,6 +411,7 @@ header summary {
 	white-space: nowrap;
 }
 header nav a:hover,
+nav[aria-label="Subnav"] a:hover,
 header summary:hover {
 	background: var(--flow-bg-hover);
 	text-decoration: none;
@@ -419,21 +425,54 @@ header summary:hover {
 }
 
 /* Section tabs (GitHub UnderlineNav). */
-nav[aria-label="Main"] {
-	padding-inline: 0.5rem;
+nav[aria-label="Subnav"] {
+	margin-top: 1rem;
+	margin-bottom: 1.5rem;
+	padding-inline: 0;
+	border-bottom: 1px solid var(--flow-border);
 }
-nav[aria-label="Main"] > ul {
+nav[aria-label="Subnav"] > ul {
 	flex-wrap: wrap;
 }
-nav[aria-label="Main"] li {
+.page-header nav[aria-label="Subnav"] > ul {
+	padding-inline: calc(var(--flow-gutter) - 0.5rem);
+}
+nav[aria-label="Subnav"] li {
+	margin-bottom: -1px;
 	padding-bottom: 0.5rem;
 	border-bottom: 2px solid transparent;
 }
-nav[aria-label="Main"] li:has(> [aria-current="page"]) {
+nav[aria-label="Subnav"] li:has(> [aria-current="page"]) {
 	border-bottom-color: var(--flow-fg-accent);
 }
-nav[aria-label="Main"] [aria-current="page"] {
+nav[aria-label="Subnav"] [aria-current="page"] {
 	font-weight: 600;
+}
+nav[aria-label="Subnav"] data {
+	margin-left: 0.25rem;
+	font-size: 0.75rem;
+}
+
+/* Full-bleed page header band (breadcrumb, title, Subnav). */
+body > header:has(+ .page-header) {
+	margin-bottom: 0;
+}
+.page-header {
+	margin-bottom: 1.5rem;
+	padding-top: 1rem;
+	background: var(--flow-bg-subtle);
+}
+.page-header > h1 {
+	margin-bottom: 0.25rem;
+}
+/* The band owns the rule under the tabs, so it runs edge to edge while the
+   content stays in the centred column. */
+.page-header {
+	border-bottom: 1px solid var(--flow-border);
+}
+.page-header nav[aria-label="Subnav"] {
+	margin-bottom: 0;
+	border-bottom: 0;
 }
 
 /* Account dropdown. */
@@ -468,13 +507,13 @@ header summary + ul {
 	list-style: none;
 }
 
-/* Invert black octicons in dark mode. */
+/* Octicons are black SVGs: invert them in dark mode. */
 @media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) header img {
+	:root:not([data-theme="light"]) .icon {
 		filter: invert(1);
 	}
 }
-:root[data-theme="dark"] header img {
+:root[data-theme="dark"] .icon {
 	filter: invert(1);
 }
 
@@ -507,15 +546,17 @@ main > section > h1 + p {
 div:has(> aside) {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: flex-start;
 	gap: 1.5rem;
 }
 div:has(> aside) > div {
-	flex: 3 1 28rem;
+	flex: 1 1 20rem;
 	min-width: 0;
 }
 aside {
-	flex: 1 1 14rem;
+	flex: 0 0 25rem;
 	min-width: 0;
+	max-width: 100%;
 }
 aside > section {
 	margin-bottom: 1rem;
@@ -539,19 +580,29 @@ aside h4 {
 aside form {
 	margin: 0.5rem 0 0;
 }
-aside form > button:only-child {
+aside form button {
 	width: 100%;
 }
 aside form input {
 	margin-bottom: 0.5rem;
 }
+aside code {
+	word-break: break-all;
+}
 
 nav[aria-label="breadcrumb"] {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.5rem;
 	margin-bottom: 0.5rem;
 	font-size: 0.857rem;
 }
 nav[aria-label="breadcrumb"] ul {
 	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -569,6 +620,10 @@ nav[aria-label="breadcrumb"] a {
 }
 nav[aria-label="breadcrumb"] a:hover {
 	color: var(--flow-fg-accent);
+}
+nav[aria-label="breadcrumb"] button {
+	padding: 0.15rem 0.35rem;
+	line-height: 1;
 }
 
 nav[aria-label="pagination"] {
@@ -675,6 +730,26 @@ td input[type="checkbox"],
 th input[type="checkbox"] {
 	margin: 0;
 }
+td button,
+td a[role="button"] {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0.15rem 0.4rem;
+	font-size: 0.857rem;
+	line-height: 1;
+}
+td code {
+	vertical-align: middle;
+}
+td > code + button {
+	margin-left: 0.25rem;
+}
+td article[data-empty] {
+	padding: 1rem;
+	border: 0;
+	background: transparent;
+}
 
 /* Narrow screens: rows become cards, cells show their data-label. */
 @media (max-width: 768px) {
@@ -732,9 +807,49 @@ article > footer {
 	padding: 0.75rem 1rem;
 }
 article > header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 0.5rem;
 	margin-top: -1rem;
 	margin-bottom: 1rem;
 	border-bottom: 1px solid var(--flow-border-muted);
+}
+article > header > div {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+article > header button,
+article > header a[role="button"] {
+	padding: 0.25rem 0.5rem;
+	font-size: 0.857rem;
+}
+article:has(> pre) {
+	overflow: hidden;
+}
+article > pre {
+	margin: -1rem;
+	padding: 1rem;
+	border: 0;
+	border-radius: 0;
+	background: none;
+}
+article:has(> table) {
+	overflow: hidden;
+}
+/* Diff tables: never clip — inline comment popups must be able to escape
+   the article and table boxes. */
+article:has(> table[data-diff]) {
+	overflow: visible;
+}
+article > table {
+	margin-inline: -1rem;
+	margin-bottom: -1rem;
+	border: 0;
+	border-radius: 0;
+	width: calc(100% + 2rem);
 }
 article > footer {
 	margin-top: 1rem;
@@ -743,6 +858,9 @@ article > footer {
 }
 article > header > * {
 	margin-bottom: 0;
+}
+article > header form {
+	margin: 0;
 }
 article[data-empty] {
 	padding: 2rem;
@@ -849,10 +967,6 @@ article > a[role="button"] {
 	margin-left: auto;
 }
 article > form > footer {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: 0.5rem;
 	margin-top: 1.5rem;
 	padding-top: 0.75rem;
 	border-top: 1px solid var(--flow-border-muted);
@@ -931,6 +1045,27 @@ div[role="status"] {
 div[role="status"] > :last-child {
 	margin-bottom: 0;
 }
+/* Notice with a control (e.g. revision picker): text left, control right. */
+div[role="status"]:has(form) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+}
+div[role="status"] form {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+}
+div[role="status"] label,
+div[role="status"] select {
+	margin: 0;
+}
+div[role="status"] select {
+	width: auto;
+}
 div[role="status"] > h3 {
 	margin-bottom: 0.5rem;
 	font-size: 1rem;
@@ -977,6 +1112,218 @@ button.htmx-request {
 .htmx-request .htmx-indicator,
 .htmx-request.htmx-indicator {
 	opacity: 1;
+}
+
+/* Diff viewer */
+table[data-diff] {
+	font-family: var(--flow-mono);
+	font-size: 0.857rem;
+	line-height: 1.45;
+	/* Generic table rule clips overflow; popup must escape the table box. */
+	overflow: visible;
+	/* Fixed gutters: same line-number column width in every file. */
+	table-layout: fixed;
+}
+table[data-diff] col:nth-child(-n + 2) {
+	width: 3.5rem;
+}
+table[data-diff] tr[data-line="hunk"] {
+	background-color: var(--flow-bg-subtle);
+	color: var(--flow-fg-muted);
+}
+table[data-diff] tr[data-line="hunk"] td {
+	font-style: italic;
+}
+table[data-diff] tr[data-line="add"] {
+	background-color: var(--flow-bg-success);
+	color: var(--flow-fg);
+}
+table[data-diff] tr[data-line="del"] {
+	background-color: var(--flow-bg-danger);
+	color: var(--flow-fg);
+}
+/* Generic table hover rule (tbody tr:hover > *) must not wash out diff rows. */
+table[data-diff] tr[data-line="add"]:hover > td {
+	background-color: var(--flow-bg-success);
+}
+table[data-diff] tr[data-line="del"]:hover > td {
+	background-color: var(--flow-bg-danger);
+}
+table[data-diff] td:first-child,
+table[data-diff] td:nth-child(2) {
+	padding: 0.1rem 0.4rem;
+	text-align: right;
+	user-select: none;
+	color: var(--flow-fg-muted);
+	position: relative;
+}
+table[data-diff] td:nth-child(2) {
+	border-right: 1px solid var(--flow-border-muted);
+}
+table[data-diff] td:last-child {
+	padding: 0.1rem 0.75rem;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+table[data-diff] td[colspan] {
+	text-align: center;
+	border-right: 1px solid var(--flow-border-muted);
+}
+
+/* Stub hunk header: keep it readable, not centered like data cells. */
+table[data-diff] tr[data-line="hunk"] td[colspan] {
+	text-align: left;
+}
+
+/* Inline diff threads & triggers */
+table[data-diff] tr[data-thread] {
+	background-color: var(--flow-bg);
+}
+/* The thread cell is both :first-child and :last-child, so it would inherit
+   the line-number and code cell rules; reset them. */
+table[data-diff] tr[data-thread] > td {
+	padding: 0.75rem 1rem;
+	border-right: 0;
+	background: var(--flow-bg);
+	color: var(--flow-fg);
+	font-family: var(--flow-font);
+	font-size: 1rem;
+	line-height: 1.5;
+	text-align: left;
+	white-space: normal;
+	word-break: normal;
+	user-select: text;
+	position: static;
+}
+table[data-diff] tr[data-thread]:hover > td {
+	background: var(--flow-bg);
+}
+table[data-diff] tr[data-thread] article {
+	margin: 0;
+	background: var(--flow-bg-subtle);
+}
+table[data-diff] tr[data-thread] article article {
+	margin-top: 0.5rem;
+	background: var(--flow-bg);
+}
+table[data-diff] tr[data-thread] article p {
+	margin-bottom: 0;
+	white-space: pre-wrap;
+}
+/* Generic `td button` shrinks buttons for table rows; restore normal size. */
+table[data-diff] tr[data-thread] button {
+	display: inline-block;
+	padding: 0.3125rem 0.75rem;
+	font-size: 1rem;
+	line-height: 1.5;
+}
+table[data-diff] tr[data-thread] article > header button {
+	padding: 0.25rem 0.5rem;
+	font-size: 0.857rem;
+}
+table[data-diff] tr[data-thread] details {
+	margin: 0;
+}
+table[data-diff] tr[data-thread] details > summary {
+	cursor: pointer;
+}
+table[data-diff] tr[data-thread] article > form {
+	margin-top: 1rem;
+	margin-bottom: 0;
+}
+table[data-diff] tr[data-thread] article > form textarea {
+	width: 100%;
+	box-sizing: border-box;
+	margin-bottom: 0.5rem;
+}
+table[data-diff] tr[data-thread] article > form > footer {
+	margin-top: 0;
+	padding-top: 0;
+	border-top: 0;
+}
+table[data-diff] tr[data-line] > td > details {
+	display: inline-block;
+	margin: 0;
+	position: absolute;
+	top: 0.1rem;
+	left: 0.1rem;
+}
+table[data-diff] tr[data-line] > td > details > summary {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.15rem;
+	height: 1.15rem;
+	padding: 0;
+	border-radius: var(--flow-radius);
+	background: var(--flow-bg-hover);
+	color: var(--flow-fg-muted);
+	font-size: 0.857rem;
+	font-weight: 600;
+	cursor: pointer;
+	user-select: none;
+	list-style: none;
+	vertical-align: middle;
+	opacity: 0;
+}
+table[data-diff] tr[data-line]:hover td > details > summary {
+	opacity: 1;
+}
+table[data-diff] tr[data-line] > td > details > summary:focus-within {
+	opacity: 1;
+}
+table[data-diff] tr[data-line] > td > details[open] > summary {
+	opacity: 1;
+}
+table[data-diff] tr[data-line] > td > details > summary::-webkit-details-marker {
+	display: none;
+}
+table[data-diff] tr[data-line] > td > details > summary:hover {
+	background: var(--flow-fg-accent);
+	color: var(--flow-on-solid);
+}
+table[data-diff] tr[data-line] > td > details[open] {
+	position: absolute;
+}
+table[data-diff] tr[data-line] > td > details[open] > form {
+	position: absolute;
+	top: 1.4rem;
+	left: 0;
+	z-index: 50;
+	width: min(28rem, 90vw);
+	padding: 0.75rem;
+	border: 1px solid var(--flow-border);
+	border-radius: var(--flow-radius);
+	background: var(--flow-bg);
+	box-shadow: var(--flow-shadow);
+	text-align: left;
+}
+table[data-diff] tr[data-line] > td > details[open] > form textarea {
+	width: 100%;
+	box-sizing: border-box;
+	margin-bottom: 0.5rem;
+}
+
+/* Discussion comments */
+section:has(> h2 > .icon) {
+	margin-top: 2rem;
+}
+section:has(> h2 > .icon) > h2 {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-bottom: 1rem;
+}
+section:has(> h2 > .icon) > div {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	margin-bottom: 1.5rem;
+}
+section:has(> h2 > .icon) article p {
+	margin-bottom: 0;
+	white-space: pre-wrap;
+	line-height: 1.5;
 }
 
 @media (prefers-reduced-motion: reduce) {

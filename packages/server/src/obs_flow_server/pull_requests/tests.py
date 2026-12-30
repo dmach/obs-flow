@@ -1,3 +1,4 @@
+import os
 import json
 from unittest.mock import MagicMock, patch
 from django.test import Client, TestCase, TransactionTestCase, override_settings
@@ -5,7 +6,7 @@ from django.utils import timezone
 from django_bolt.testing import TestClient
 
 from accounts.models import User
-from core.models import Project, GitMapping
+from core.models import Project, Package, Org
 from reviews.models import ReviewScope
 from pull_requests.models import PullRequest, PullRequestRevision, PullRequestReview
 from obs_flow_server.api import api
@@ -52,9 +53,10 @@ class TestPRSyncEndpoint(TransactionTestCase):
     @patch("urllib.request.urlopen")
     def test_sync_creates_new_pr(self, mock_urlopen):
         """Verify that syncing a non-existent PR creates it and its author/revision."""
-        # Create Project and GitMapping first
-        project = Project.objects.create(name="suse:obs-flow")
-        GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
+        # Create Project and Package first
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="obs-flow")
 
         # Mock Gitea response
         mock_response = MagicMock()
@@ -113,7 +115,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
         # Verify DB state
         self.assertTrue(User.objects.filter(username="john_doe").exists())
         self.assertTrue(Project.objects.filter(name="suse:obs-flow").exists())
-        self.assertTrue(GitMapping.objects.filter(owner="suse", repo="obs-flow").exists())
+        self.assertTrue(Package.objects.filter(project=project, name="obs-flow").exists())
         pr = PullRequest.objects.get(number=123)
         self.assertTrue(pr.is_draft)
         latest_rev = pr.revisions.first()
@@ -128,11 +130,13 @@ class TestPRSyncEndpoint(TransactionTestCase):
     def test_sync_updates_existing_pr_and_creates_revision(self, mock_urlopen):
         """Verify that syncing an existing PR updates it and creates a new revision if SHA changed."""
         # Create initial DB state
-        project = Project.objects.create(name="suse:obs-flow")
-        git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="obs-flow")
         author = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=123,
             author=author,
             title="Old Title",
@@ -154,7 +158,7 @@ class TestPRSyncEndpoint(TransactionTestCase):
         reviewer_user = User.objects.create(username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN)
         ReviewConfig.objects.create(
             project=project,
-            type=ReviewConfig.ConfigType.PROJECT,
+            type=ReviewConfig.ConfigType.PACKAGE,
             reviewer_user=reviewer_user,
             scope=ReviewScope.objects.get(name="global"),
         )
@@ -242,13 +246,13 @@ class TestPRSyncEndpoint(TransactionTestCase):
     @patch("urllib.request.urlopen")
     def test_sync_creates_revision_for_package_pr_and_creates_reviews(self, mock_urlopen):
         """Verify that syncing a package PR creates reviews based on ReviewConfig for package type."""
-        from core.models import Package
-        project = Project.objects.create(name="suse:obs-flow")
-        package = Package.objects.create(project=project, name="my-package")
-        git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", package=package)
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="obs-flow")
         author = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=123,
             author=author,
             title="Old Title",
@@ -338,11 +342,13 @@ class TestPRSyncEndpoint(TransactionTestCase):
     @patch("urllib.request.urlopen")
     def test_sync_rebase_creates_new_revision(self, mock_urlopen):
         """Verify that rebasing (head SHA unchanged, but base SHA changed) creates a new revision."""
-        project = Project.objects.create(name="suse:rebase-test")
-        git_mapping = GitMapping.objects.create(owner="suse", repo="rebase-repo", branch="main", project=project)
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:rebase-test", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="rebase-repo")
         author = User.objects.create(username="rebase_user", username_lower="rebase_user", account_type=User.AccountType.HUMAN)
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=999,
             author=author,
             title="Rebase PR",
@@ -417,17 +423,53 @@ class TestPRSyncEndpoint(TransactionTestCase):
 
 
 class TestPRViews(TransactionTestCase):
+    def test_pr_urls_are_human_readable(self):
+        from django.test import Client
+
+        org = Org.objects.create(name="suse")
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        other = Project.objects.create(name="suse:other", org=org, branch_name="other")
+        package = Package.objects.create(project=project, name="bash")
+        other_pkg = Package.objects.create(project=other, name="bash")
+        author = User.objects.create(username="u1", username_lower="u1", account_type=User.AccountType.HUMAN)
+        kw = dict(author=author, source_owner="u1", source_repo="r", source_branch="b")
+        pkg_pr = PullRequest.objects.create(project=project, package=package, number=1, title="pkg pr", **kw)
+        other_pkg_pr = PullRequest.objects.create(project=other, package=other_pkg, number=1, title="other pkg pr", **kw)
+        proj_pr = PullRequest.objects.create(project=project, number=1, title="proj pr", **kw)
+
+        self.assertEqual(pkg_pr.get_absolute_url(), "/packages/suse:obs-flow/bash/pull-requests/1/")
+        self.assertEqual(proj_pr.get_absolute_url(), "/projects/suse:obs-flow/pull-requests/1/")
+        client = Client()
+        self.assertEqual(client.get(pkg_pr.get_absolute_url()).context["pr"], pkg_pr)
+        self.assertEqual(client.get(other_pkg_pr.get_absolute_url()).context["pr"], other_pkg_pr)
+        self.assertEqual(client.get(proj_pr.get_absolute_url()).context["pr"], proj_pr)
+        self.assertEqual(client.get(f"/pull-requests/{pkg_pr.id}/").status_code, 404)
+        self.assertEqual(client.get("/packages/suse:obs-flow/bash/pull-requests/99/").status_code, 404)
+
+        for pr, tab_href, crumb in (
+            (pkg_pr, "/packages/suse:obs-flow/bash/pull-requests/", "suse:obs-flow/bash"),
+            (proj_pr, "/projects/suse:obs-flow/pull-requests/", "suse:obs-flow"),
+        ):
+            res = client.get(pr.get_absolute_url())
+            self.assertContains(res, 'aria-label="Subnav"')
+            self.assertContains(res, f'<a href="{tab_href}" aria-current="page">')
+            self.assertContains(res, f"{crumb}</a>")
+            self.assertContains(res, "<li>#1</li>")
+
+        listing = client.get("/packages/suse:obs-flow/bash/pull-requests/")
+        self.assertContains(listing, 'href="/packages/suse:obs-flow/bash/pull-requests/1/"')
+
     def test_pr_detail_view_with_package(self):
         """Verify that the PR detail page correctly renders the project name and package name when the target is a package."""
         from django.test import Client
-        from core.models import Package
 
-        project = Project.objects.create(name="suse:obs-flow")
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
         package = Package.objects.create(project=project, name="my-package")
-        git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", package=package)
         author = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=123,
             author=author,
             title="My PR",
@@ -439,7 +481,7 @@ class TestPRViews(TransactionTestCase):
         )
 
         client = Client()
-        response = client.get(f"/pull-requests/{pr.id}/")
+        response = client.get(f"{pr.get_absolute_url()}")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "suse:obs-flow")
         self.assertContains(response, "my-package")
@@ -453,15 +495,17 @@ class TestPRViews(TransactionTestCase):
         user = User.objects.create_user(username="testuser", password="password123", is_local_account=True)
         UserPreferences.objects.create(user=user, page_size=200)
 
-        project = Project.objects.create(name="suse:obs-flow")
-        git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="obs-flow")
         author1 = User.objects.create(username="john_doe", username_lower="john_doe", account_type=User.AccountType.HUMAN)
         author2 = User.objects.create(username="jane_doe", username_lower="jane_doe", account_type=User.AccountType.HUMAN)
 
         # Create 205 PRs to test pagination (page size is 200)
         for i in range(1, 206):
             PullRequest.objects.create(
-                target=git_mapping,
+                project=project,
+                package=package,
                 number=i,
                 author=author1 if i % 2 == 0 else author2,
                 title=f"PR {i}",
@@ -517,11 +561,13 @@ class TestPRRevisionPayload(TestCase):
 
 class TestPullRequestRevisionModel(TestCase):
     def test_revision_draft_fields_default_and_assignment(self):
-        project = Project.objects.create(name="test:project")
-        git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
+        org = Org.objects.get_or_create(name="test")[0]
+        project = Project.objects.create(name="test:project", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="repo")
         author = User.objects.create(username="author1", username_lower="author1", account_type=User.AccountType.HUMAN)
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=1,
             author=author,
             source_owner="author1",
@@ -557,15 +603,15 @@ class TestPullRequestRevisionModel(TestCase):
 
 class TestPullRequestLatestRevisionAndTextId(TestCase):
     def _make_pr(self, number=1):
-        project = Project.objects.create(name=f"test:project-{number}")
-        git_mapping = GitMapping.objects.create(
-            owner="test", repo="repo", branch="main", project=project
-        )
+        org = Org.objects.get_or_create(name="test")[0]
+        project = Project.objects.create(name=f"test:project-{number}", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="repo")
         author = User.objects.create(
             username=f"author{number}", username_lower=f"author{number}", account_type=User.AccountType.HUMAN
         )
         return PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=number,
             author=author,
             source_owner=f"author{number}",
@@ -614,19 +660,21 @@ class TestPullRequestReviewProvisioning(TestCase):
         from reviews.models import ReviewConfig
         from pull_requests.workflows import mark_ready_for_review
 
-        project = Project.objects.create(name="test:project")
-        git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
+        org = Org.objects.get_or_create(name="test")[0]
+        project = Project.objects.create(name="test:project", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="repo")
         author = User.objects.create(username="author1", username_lower="author1", account_type=User.AccountType.HUMAN)
         reviewer = User.objects.create(username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN)
         ReviewConfig.objects.create(
             project=project,
-            type=ReviewConfig.ConfigType.PROJECT,
+            type=ReviewConfig.ConfigType.PACKAGE,
             reviewer_user=reviewer,
             scope=ReviewScope.objects.get(name="global"),
         )
 
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=1,
             author=author,
             source_owner="author1",
@@ -662,28 +710,30 @@ class TestPullRequestReviewProvisioning(TestCase):
         from reviews.models import ReviewConfig
         from pull_requests.workflows import provision_reviews_for_revision
 
-        project = Project.objects.create(name="test:deps-project")
-        git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
+        org = Org.objects.get_or_create(name="test")[0]
+        project = Project.objects.create(name="test:deps-project", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="repo")
         author = User.objects.create(username="author_dep", username_lower="author_dep", account_type=User.AccountType.HUMAN)
         rev1 = User.objects.create(username="reviewer_a", username_lower="reviewer_a", account_type=User.AccountType.HUMAN)
         rev2 = User.objects.create(username="reviewer_b", username_lower="reviewer_b", account_type=User.AccountType.HUMAN)
 
         cfg1 = ReviewConfig.objects.create(
             project=project,
-            type=ReviewConfig.ConfigType.PROJECT,
+            type=ReviewConfig.ConfigType.PACKAGE,
             reviewer_user=rev1,
             scope=ReviewScope.objects.get(name="global"),
         )
         cfg2 = ReviewConfig.objects.create(
             project=project,
-            type=ReviewConfig.ConfigType.PROJECT,
+            type=ReviewConfig.ConfigType.PACKAGE,
             reviewer_user=rev2,
             scope=ReviewScope.objects.get(name="global"),
         )
         cfg2.depends_on.add(cfg1)
 
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=99,
             author=author,
             source_owner="author_dep",
@@ -715,22 +765,24 @@ class TestPullRequestReviewProvisioning(TestCase):
         from reviews.models import ReviewConfig
         from pull_requests.workflows import provision_reviews_for_revision
 
-        project = Project.objects.create(name="test:cascade-pr")
-        git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
+        org = Org.objects.get_or_create(name="test")[0]
+        project = Project.objects.create(name="test:cascade-pr", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="repo")
         author = User.objects.create(username="author_cas", username_lower="author_cas", account_type=User.AccountType.HUMAN)
         u1 = User.objects.create(username="rev_1", username_lower="rev_1", account_type=User.AccountType.HUMAN)
         u2 = User.objects.create(username="rev_2", username_lower="rev_2", account_type=User.AccountType.HUMAN)
         u3 = User.objects.create(username="rev_3", username_lower="rev_3", account_type=User.AccountType.HUMAN)
 
-        cfg1 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u1, scope=ReviewScope.objects.get(name="global"))
-        cfg2 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u2, scope=ReviewScope.objects.get(name="global"))
-        cfg3 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u3, scope=ReviewScope.objects.get(name="global"))
+        cfg1 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=u1, scope=ReviewScope.objects.get(name="global"))
+        cfg2 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=u2, scope=ReviewScope.objects.get(name="global"))
+        cfg3 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=u3, scope=ReviewScope.objects.get(name="global"))
 
         # cfg3 depends on BOTH cfg1 and cfg2
         cfg3.depends_on.add(cfg1, cfg2)
 
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=101,
             author=author,
             source_owner="author_cas",
@@ -793,18 +845,20 @@ class TestPullRequestReviewProvisioning(TestCase):
         from reviews.models import ReviewConfig
         from pull_requests.workflows import provision_reviews_for_revision
 
-        project = Project.objects.create(name="test:early-pr")
-        git_mapping = GitMapping.objects.create(owner="test", repo="repo", branch="main", project=project)
+        org = Org.objects.get_or_create(name="test")[0]
+        project = Project.objects.create(name="test:early-pr", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="repo")
         author = User.objects.create(username="author_early", username_lower="author_early", account_type=User.AccountType.HUMAN)
         u1 = User.objects.create(username="rev_early_1", username_lower="rev_early_1", account_type=User.AccountType.HUMAN)
         u2 = User.objects.create(username="rev_early_2", username_lower="rev_early_2", account_type=User.AccountType.HUMAN)
 
-        cfg1 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u1, scope=ReviewScope.objects.get(name="global"))
-        cfg2 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=u2, scope=ReviewScope.objects.get(name="global"))
+        cfg1 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=u1, scope=ReviewScope.objects.get(name="global"))
+        cfg2 = ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=u2, scope=ReviewScope.objects.get(name="global"))
         cfg2.depends_on.add(cfg1)
 
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=102,
             author=author,
             source_owner="author_early",
@@ -851,8 +905,9 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
     @override_settings(GITEA_URL="https://gitea.example.com", GITEA_TOKEN="secret-token", DEBOUNCE_TIMEOUT_MINUTES=15)
     @patch("urllib.request.urlopen")
     def test_sync_manual_draft_pr_sets_no_expiry(self, mock_urlopen):
-        project = Project.objects.create(name="suse:obs-flow")
-        GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="obs-flow")
 
         mock_response = MagicMock()
         mock_response.read.return_value = json.dumps({
@@ -879,15 +934,17 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
     @override_settings(GITEA_URL="https://gitea.example.com", GITEA_TOKEN="secret-token", DEBOUNCE_TIMEOUT_MINUTES=15)
     @patch("urllib.request.urlopen")
     def test_sync_transition_manual_draft_to_published_without_new_push(self, mock_urlopen):
-        project = Project.objects.create(name="suse:obs-flow")
-        git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="obs-flow")
         author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=reviewer, scope=ReviewScope.objects.get(name="global"))
+        ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=reviewer, scope=ReviewScope.objects.get(name="global"))
 
         pr = PullRequest.objects.create(
-            target=git_mapping,
+            project=project,
+            package=package,
             number=1,
             author=author,
             source_owner="dev",
@@ -931,11 +988,12 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
     @override_settings(GITEA_URL="https://gitea.example.com", GITEA_TOKEN="secret-token", REVIEW_DEBOUNCE_MINUTES=0)
     @patch("urllib.request.urlopen")
     def test_sync_zero_debounce_publishes_immediately(self, mock_urlopen):
-        project = Project.objects.create(name="suse:obs-flow")
-        GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=project)
+        org = Org.objects.get_or_create(name="suse")[0]
+        project = Project.objects.create(name="suse:obs-flow", org=org, branch_name="main")
+        package = Package.objects.create(project=project, name="obs-flow")
         reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=reviewer, scope=ReviewScope.objects.get(name="global"))
+        ReviewConfig.objects.create(project=project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=reviewer, scope=ReviewScope.objects.get(name="global"))
 
         mock_response = MagicMock()
         mock_response.read.return_value = json.dumps({
@@ -964,15 +1022,17 @@ class TestPRSyncDebounceLifecycle(TransactionTestCase):
 class TestPRReadyForReviewEndpoint(TestCase):
     fixtures = ["global_scope.json"]
     def setUp(self):
-        self.project = Project.objects.create(name="test:project")
-        self.git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=self.project)
+        self.org = Org.objects.get_or_create(name="suse")[0]
+        self.project = Project.objects.create(name="test:project", org=self.org, branch_name="main")
+        self.package = Package.objects.create(project=self.project, name="obs-flow")
         self.author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         self.reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
+        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
 
         self.pr1 = PullRequest.objects.create(
-            target=self.git_mapping,
+            project=self.project,
+            package=self.package,
             number=42,
             author=self.author,
             source_owner="dev",
@@ -990,7 +1050,8 @@ class TestPRReadyForReviewEndpoint(TestCase):
         )
 
         self.pr2 = PullRequest.objects.create(
-            target=self.git_mapping,
+            project=self.project,
+            package=self.package,
             number=43,
             author=self.author,
             source_owner="dev",
@@ -1049,15 +1110,17 @@ class TestPRReadyForReviewEndpoint(TestCase):
 class TestPRDraftWebViews(TestCase):
     fixtures = ["global_scope.json"]
     def setUp(self):
-        self.project = Project.objects.create(name="test:project")
-        self.git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=self.project)
+        self.org = Org.objects.get_or_create(name="suse")[0]
+        self.project = Project.objects.create(name="test:project", org=self.org, branch_name="main")
+        self.package = Package.objects.create(project=self.project, name="obs-flow")
         self.author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         self.reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
+        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
 
         self.pr = PullRequest.objects.create(
-            target=self.git_mapping,
+            project=self.project,
+            package=self.package,
             number=42,
             author=self.author,
             source_owner="dev",
@@ -1074,10 +1137,27 @@ class TestPRDraftWebViews(TestCase):
             draft_expires_at=timezone.now() + timezone.timedelta(days=1),
         )
 
+    def test_pr_views_display_id_branch_and_fingerprint(self):
+        from django.test import Client
+        client = Client()
+
+        # Test PR list view
+        res = client.get("/pull-requests/")
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, self.pr.formatted_id)
+        self.assertContains(res, self.pr.target_branch)
+
+        # Test PR detail view
+        res = client.get(f"{self.pr.get_absolute_url()}")
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, self.pr.formatted_id)
+        self.assertContains(res, self.pr.target_branch)
+        self.assertContains(res, self.rev.fingerprint)
+
     def test_pr_detail_shows_countdown_and_ready_button(self):
         from django.test import Client
         client = Client()
-        res = client.get(f"/pull-requests/{self.pr.id}/")
+        res = client.get(f"{self.pr.get_absolute_url()}")
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, "debouncing:")
         self.assertContains(res, "Ready for Review")
@@ -1087,20 +1167,20 @@ class TestPRDraftWebViews(TestCase):
         client = Client()
 
         # 1. Click Ready for Review
-        res = client.post(f"/pull-requests/{self.pr.id}/ready-for-review/")
-        self.assertRedirects(res, f"/pull-requests/{self.pr.id}/")
+        res = client.post(f"{self.pr.get_absolute_url()}ready-for-review/")
+        self.assertRedirects(res, f"{self.pr.get_absolute_url()}")
         self.pr.refresh_from_db()
         self.assertFalse(self.pr.is_draft)
         self.assertEqual(self.rev.reviews.count(), 1)
 
         # PR detail now shows Convert to Draft
-        res = client.get(f"/pull-requests/{self.pr.id}/")
+        res = client.get(f"{self.pr.get_absolute_url()}")
         self.assertContains(res, "Convert to Draft")
         self.assertNotContains(res, "debouncing:")
 
         # 2. Click Convert to Draft
-        res = client.post(f"/pull-requests/{self.pr.id}/convert-to-draft/")
-        self.assertRedirects(res, f"/pull-requests/{self.pr.id}/")
+        res = client.post(f"{self.pr.get_absolute_url()}convert-to-draft/")
+        self.assertRedirects(res, f"{self.pr.get_absolute_url()}")
         self.pr.refresh_from_db()
         self.rev.refresh_from_db()
         self.assertTrue(self.pr.is_draft)
@@ -1113,7 +1193,7 @@ class TestPRDraftWebViews(TestCase):
         client = Client()
 
         # HTMX ready for review returns partial directly with OOB reviews section containing reviewer
-        res = client.post(f"/pull-requests/{self.pr.id}/ready-for-review/", HTTP_HX_REQUEST="true")
+        res = client.post(f"{self.pr.get_absolute_url()}ready-for-review/", HTTP_HX_REQUEST="true")
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, 'id="pr-draft-section"')
         self.assertContains(res, "Convert to Draft")
@@ -1127,7 +1207,7 @@ class TestPRDraftWebViews(TestCase):
         self.rev.save()
 
         # GET /draft-status/ auto-publishes expired draft and returns partial with Convert to Draft and updated reviews
-        res = client.get(f"/pull-requests/{self.pr.id}/draft-status/", HTTP_HX_REQUEST="true")
+        res = client.get(f"{self.pr.get_absolute_url()}draft-status/", HTTP_HX_REQUEST="true")
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, "Convert to Draft")
         self.assertNotContains(res, "debouncing:")
@@ -1146,12 +1226,12 @@ class TestPRDraftWebViews(TestCase):
         self.assertIsNotNone(self.rev.draft_expires_at)
 
         # Detail contains Cancel Timeout button
-        res = client.get(f"/pull-requests/{self.pr.id}/")
+        res = client.get(f"{self.pr.get_absolute_url()}")
         self.assertContains(res, "Cancel Timeout")
 
         # Click Cancel Timeout
-        res = client.post(f"/pull-requests/{self.pr.id}/cancel-timeout/")
-        self.assertRedirects(res, f"/pull-requests/{self.pr.id}/")
+        res = client.post(f"{self.pr.get_absolute_url()}cancel-timeout/")
+        self.assertRedirects(res, f"{self.pr.get_absolute_url()}")
         self.rev.refresh_from_db()
         self.assertTrue(self.rev.is_draft)
         self.assertIsNone(self.rev.draft_expires_at)
@@ -1159,12 +1239,14 @@ class TestPRDraftWebViews(TestCase):
 
 class TestPRConvertToDraftEndpoint(TestCase):
     def setUp(self):
-        self.project = Project.objects.create(name="test:project")
-        self.git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=self.project)
+        self.org = Org.objects.get_or_create(name="suse")[0]
+        self.project = Project.objects.create(name="test:project", org=self.org, branch_name="main")
+        self.package = Package.objects.create(project=self.project, name="obs-flow")
         self.author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
 
         self.pr = PullRequest.objects.create(
-            target=self.git_mapping,
+            project=self.project,
+            package=self.package,
             number=42,
             author=self.author,
             source_owner="dev",
@@ -1197,17 +1279,19 @@ class TestPRConvertToDraftEndpoint(TestCase):
 class TestMarkExpiredDraftsReadyCommand(TestCase):
     fixtures = ["global_scope.json"]
     def setUp(self):
-        self.project = Project.objects.create(name="test:project")
-        self.git_mapping = GitMapping.objects.create(owner="suse", repo="obs-flow", branch="main", project=self.project)
+        self.org = Org.objects.get_or_create(name="suse")[0]
+        self.project = Project.objects.create(name="test:project", org=self.org, branch_name="main")
+        self.package = Package.objects.create(project=self.project, name="obs-flow")
         self.author = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
         self.reviewer = User.objects.create(username="rev", username_lower="rev", account_type=User.AccountType.HUMAN)
         from reviews.models import ReviewConfig
-        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PROJECT, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
+        ReviewConfig.objects.create(project=self.project, type=ReviewConfig.ConfigType.PACKAGE, reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
         ReviewConfig.objects.create(project=self.project, type="staging", reviewer_user=self.reviewer, scope=ReviewScope.objects.get(name="global"))
 
         # 1. Expired PR revision
         self.pr_expired = PullRequest.objects.create(
-            target=self.git_mapping,
+            project=self.project,
+            package=self.package,
             number=1,
             author=self.author,
             source_owner="dev",
@@ -1226,7 +1310,8 @@ class TestMarkExpiredDraftsReadyCommand(TestCase):
 
         # 2. Non-expired PR revision
         self.pr_active = PullRequest.objects.create(
-            target=self.git_mapping,
+            project=self.project,
+            package=self.package,
             number=2,
             author=self.author,
             source_owner="dev",
@@ -1245,7 +1330,8 @@ class TestMarkExpiredDraftsReadyCommand(TestCase):
 
         # 3. Manual draft PR revision (no timer)
         self.pr_manual = PullRequest.objects.create(
-            target=self.git_mapping,
+            project=self.project,
+            package=self.package,
             number=3,
             author=self.author,
             source_owner="dev",
@@ -1346,16 +1432,18 @@ class TestPRMergeEndpoint(TestCase):
     fixtures = ["global_scope.json"]
 
     def setUp(self):
-        self.project_direct = Project.objects.create(name="test:direct", workflow_type=Project.WorkflowType.DIRECT)
-        self.mapping_direct = GitMapping.objects.create(owner="suse", repo="direct-repo", branch="main", project=self.project_direct)
+        self.org = Org.objects.get_or_create(name="suse")[0]
+        self.project_direct = Project.objects.create(name="test:direct", org=self.org, branch_name="main", workflow_type=Project.WorkflowType.DIRECT)
+        self.package_direct = Package.objects.create(project=self.project_direct, name="direct-repo")
 
-        self.project_staging = Project.objects.create(name="test:staging", workflow_type=Project.WorkflowType.STAGING)
-        self.mapping_staging = GitMapping.objects.create(owner="suse", repo="staging-repo", branch="main", project=self.project_staging)
+        self.project_staging = Project.objects.create(name="test:staging", org=self.org, branch_name="staging", workflow_type=Project.WorkflowType.STAGING)
+        self.package_staging = Package.objects.create(project=self.project_staging, name="staging-repo")
 
         self.author = User.objects.create(username="merger", username_lower="merger", account_type=User.AccountType.HUMAN)
 
         self.pr_direct = PullRequest.objects.create(
-            target=self.mapping_direct,
+            project=self.project_direct,
+            package=self.package_direct,
             number=1,
             author=self.author,
             source_owner="merger",
@@ -1363,7 +1451,8 @@ class TestPRMergeEndpoint(TestCase):
             source_branch="feat-1",
         )
         self.pr_direct_2 = PullRequest.objects.create(
-            target=self.mapping_direct,
+            project=self.project_direct,
+            package=self.package_direct,
             number=2,
             author=self.author,
             source_owner="merger",
@@ -1371,7 +1460,8 @@ class TestPRMergeEndpoint(TestCase):
             source_branch="feat-2",
         )
         self.pr_staging = PullRequest.objects.create(
-            target=self.mapping_staging,
+            project=self.project_staging,
+            package=self.package_staging,
             number=3,
             author=self.author,
             source_owner="merger",
@@ -1517,16 +1607,18 @@ class TestPRWebMergeActions(TestCase):
     fixtures = ["global_scope.json"]
 
     def setUp(self):
-        self.project_direct = Project.objects.create(name="test:ui-direct", workflow_type=Project.WorkflowType.DIRECT)
-        self.mapping_direct = GitMapping.objects.create(owner="suse", repo="ui-direct", branch="main", project=self.project_direct)
+        self.org = Org.objects.get_or_create(name="suse")[0]
+        self.project_direct = Project.objects.create(name="test:ui-direct", org=self.org, branch_name="main", workflow_type=Project.WorkflowType.DIRECT)
+        self.package_direct = Package.objects.create(project=self.project_direct, name="ui-direct")
 
-        self.project_staging = Project.objects.create(name="test:ui-staging", workflow_type=Project.WorkflowType.STAGING)
-        self.mapping_staging = GitMapping.objects.create(owner="suse", repo="ui-staging", branch="main", project=self.project_staging)
+        self.project_staging = Project.objects.create(name="test:ui-staging", org=self.org, branch_name="staging", workflow_type=Project.WorkflowType.STAGING)
+        self.package_staging = Package.objects.create(project=self.project_staging, name="ui-staging")
 
         self.author = User.objects.create(username="ui_merger", username_lower="ui_merger", account_type=User.AccountType.HUMAN)
 
         self.pr_direct = PullRequest.objects.create(
-            target=self.mapping_direct,
+            project=self.project_direct,
+            package=self.package_direct,
             number=11,
             author=self.author,
             source_owner="ui_merger",
@@ -1543,7 +1635,8 @@ class TestPRWebMergeActions(TestCase):
             draft_expires_at=None,
         )
         self.pr_staging = PullRequest.objects.create(
-            target=self.mapping_staging,
+            project=self.project_staging,
+            package=self.package_staging,
             number=12,
             author=self.author,
             source_owner="ui_merger",
@@ -1560,7 +1653,8 @@ class TestPRWebMergeActions(TestCase):
             draft_expires_at=None,
         )
         self.pr_draft = PullRequest.objects.create(
-            target=self.mapping_direct,
+            project=self.project_direct,
+            package=self.package_direct,
             number=13,
             author=self.author,
             source_owner="ui_merger",
@@ -1577,7 +1671,8 @@ class TestPRWebMergeActions(TestCase):
             draft_expires_at=None,
         )
         self.pr_unapproved = PullRequest.objects.create(
-            target=self.mapping_direct,
+            project=self.project_direct,
+            package=self.package_direct,
             number=14,
             author=self.author,
             source_owner="ui_merger",
@@ -1603,14 +1698,14 @@ class TestPRWebMergeActions(TestCase):
 
     def test_pr_detail_renders_merge_button_for_direct_project(self):
         client = Client()
-        res = client.get(f"/pull-requests/{self.pr_direct.id}/")
+        res = client.get(f"{self.pr_direct.get_absolute_url()}")
         self.assertEqual(res.status_code, 200)
         self.assertContains(res, "Merge Pull Request")
         self.assertNotContains(res, "Staging Workflow:")
 
     def test_pr_detail_renders_staging_notice_for_staging_project(self):
         client = Client()
-        res = client.get(f"/pull-requests/{self.pr_staging.id}/")
+        res = client.get(f"{self.pr_staging.get_absolute_url()}")
         self.assertEqual(res.status_code, 200)
         self.assertNotContains(res, "Merge Pull Request")
         self.assertContains(res, "Staging Workflow:")
@@ -1624,8 +1719,8 @@ class TestPRWebMergeActions(TestCase):
         mock_urlopen.return_value.__enter__.return_value = mock_response
 
         client = Client()
-        res = client.post(f"/pull-requests/{self.pr_direct.id}/merge/")
-        self.assertRedirects(res, f"/pull-requests/{self.pr_direct.id}/")
+        res = client.post(f"{self.pr_direct.get_absolute_url()}merge/")
+        self.assertRedirects(res, f"{self.pr_direct.get_absolute_url()}")
 
         self.pr_direct.refresh_from_db()
         self.assertEqual(self.pr_direct.state, PullRequest.State.MERGED)
@@ -1682,8 +1777,8 @@ class TestPRWebMergeActions(TestCase):
     @patch("urllib.request.urlopen")
     def test_pr_merge_action_rejects_draft_pr(self, mock_urlopen):
         client = Client()
-        res = client.post(f"/pull-requests/{self.pr_draft.id}/merge/")
-        self.assertRedirects(res, f"/pull-requests/{self.pr_draft.id}/")
+        res = client.post(f"{self.pr_draft.get_absolute_url()}merge/")
+        self.assertRedirects(res, f"{self.pr_draft.get_absolute_url()}")
 
         self.pr_draft.refresh_from_db()
         self.assertNotEqual(self.pr_draft.state, PullRequest.State.MERGED)
@@ -1712,3 +1807,603 @@ class TestPRWebMergeActions(TestCase):
         self.assertContains(res, "is closed")
         self.assertContains(res, "merge conflicts")
         self.assertNotContains(res, "Confirm Merge")
+
+class TestNativePRCreation(TransactionTestCase):
+    fixtures = ["global_scope.json"]
+
+    def test_native_pr_create_and_review_provisioning(self):
+        import json
+        from django_bolt.testing import TestClient
+        from obs_flow_server.api import api
+        from core.models import Org, Project, Package
+        from reviews.models import ReviewConfig
+
+        org = Org.objects.create(name="openSUSE")
+        proj = Project.objects.create(name="openSUSE:Factory", org=org, branch_name="factory", review_debounce_minutes=0)
+        pkg = Package.objects.create(project=proj, name="kernel-source")
+
+        admin_user = User.objects.create(username="admin", username_lower="admin", account_type=User.AccountType.HUMAN)
+        reviewer_user = User.objects.create(username="reviewer1", username_lower="reviewer1", account_type=User.AccountType.HUMAN)
+
+        # Review config on package
+        ReviewConfig.objects.create(
+            project=proj,
+            type=ReviewConfig.ConfigType.PACKAGE,
+            reviewer_user=reviewer_user,
+            scope=ReviewScope.objects.get(name="global"),
+        )
+
+        from accounts.helpers import generate_secure_token
+        from accounts.models import Token
+        developer = User.objects.create(username="developer", username_lower="developer", account_type=User.AccountType.HUMAN)
+        raw_token, last_eight, token_hash = generate_secure_token()
+        Token.objects.create(user=developer, token_hash=token_hash, last_eight=last_eight)
+        auth_headers = {"Authorization": f"Bearer {raw_token}"}
+
+        with TestClient(api) as client:
+            res = client.post(
+                "/api/v1/pr/create",
+                headers=auth_headers,
+                content=json.dumps({
+                    "target_project": "openSUSE:Factory",
+                    "target_package": "kernel-source",
+                    "title": "Upgrade kernel to 6.12",
+                    "source_owner": "~developer",
+                    "source_repo": "kernel-source",
+                    "source_branch": "update",
+                    "is_draft": False,
+                }),
+            )
+            self.assertEqual(res.status_code, 200)
+            pr_data = res.json()["pull_request"]
+            self.assertEqual(pr_data["id"], "openSUSE/kernel-source#1")
+            self.assertEqual(pr_data["title"], "Upgrade kernel to 6.12")
+            self.assertEqual(pr_data["state"], "open")
+            self.assertEqual(pr_data["author"]["username"], "developer")
+
+            # Check that review was provisioned
+            pr = PullRequest.objects.get(project=proj, package=pkg, number=1)
+            rev = pr.revisions.first()
+            self.assertIsNotNone(rev)
+            self.assertEqual(rev.reviews.count(), 1)
+            self.assertEqual(rev.reviews.first().reviewer_user, reviewer_user)
+
+            # Direct merge native PR after accepting required reviews
+            rev.reviews.update(state=PullRequestReview.State.ACCEPTED)
+            res_merge = client.post(
+                "/api/v1/pr/merge",
+                content=json.dumps({
+                    "pull_request_ids": ["openSUSE/kernel-source#1"],
+                }),
+            )
+            self.assertEqual(res_merge.status_code, 200)
+            pr.refresh_from_db()
+            self.assertEqual(pr.state, PullRequest.State.MERGED)
+
+
+class TestNativePRCreationResolvesShas(TransactionTestCase):
+    def test_zero_placeholder_shas_are_resolved_from_repos(self):
+        import json
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from django.test import override_settings
+        from django_bolt.testing import TestClient
+        from obs_flow_server.api import api
+        from core.models import Org, Project, Package
+        from core.git_forge import ensure_git_repo
+
+        with tempfile.TemporaryDirectory() as tmp, override_settings(GIT_FORGE_ROOT=Path(tmp)):
+            org = Org.objects.create(name="distro")
+            proj = Project.objects.create(name="distro:main", org=org, branch_name="main", review_debounce_minutes=0)
+            Package.objects.create(project=proj, name="mypkg")
+            target = ensure_git_repo("distro", "mypkg", initial_branch="main")
+            source = ensure_git_repo("~dev", "mypkg", initial_branch="work")
+
+            work = Path(tmp) / "work"
+            env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x", "PATH": os.environ["PATH"]}
+
+            def git(*args, cwd=work):
+                return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+            work.mkdir()
+            git("init", "-b", "main")
+            (work / "a").write_text("1\n")
+            git("add", "a")
+            git("commit", "-m", "base")
+            git("push", str(target), "main:main")
+            git("checkout", "-b", "work")
+            (work / "a").write_text("2\n")
+            git("commit", "-am", "change")
+            git("push", str(source), "work:work")
+            base_sha = git("rev-parse", "main")
+            head_sha = git("rev-parse", "work")
+
+            from accounts.helpers import generate_secure_token
+            from accounts.models import Token
+            dev = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
+            raw_token, last_eight, token_hash = generate_secure_token()
+            Token.objects.create(user=dev, token_hash=token_hash, last_eight=last_eight)
+
+            with TestClient(api) as client:
+                res = client.post(
+                    "/api/v1/pr/create",
+                    headers={"Authorization": f"Bearer {raw_token}"},
+                    content=json.dumps({
+                        "target_project": "distro:main",
+                        "target_package": "mypkg",
+                        "title": "Change",
+                        "source_owner": "~dev",
+                        "source_repo": "mypkg",
+                        "source_branch": "work",
+                    }),
+                )
+            self.assertEqual(res.status_code, 200)
+            rev = PullRequest.objects.get(project=proj, number=1).revisions.get()
+            self.assertEqual(rev.head_sha, head_sha)
+            self.assertEqual(rev.base_sha, base_sha)
+
+
+class TestNativePRCreationAuth(TransactionTestCase):
+    def setUp(self):
+        org = Org.objects.create(name="distro")
+        Project.objects.create(name="distro:main", org=org, branch_name="main")
+        self.body = {
+            "target_project": "distro:main",
+            "title": "T",
+            "source_owner": "~dev",
+            "source_repo": "pkg",
+            "source_branch": "work",
+        }
+
+    def test_unauthenticated_rejected_and_no_pr_or_user_created(self):
+        users_before = User.objects.count()
+        with TestClient(api) as client:
+            res = client.post("/api/v1/pr/create", content=json.dumps(self.body))
+        self.assertGreaterEqual(res.status_code, 400)
+        self.assertEqual(PullRequest.objects.count(), 0)
+        self.assertEqual(User.objects.count(), users_before)
+
+    def test_author_field_is_ignored_author_is_token_user(self):
+        from accounts.helpers import generate_secure_token
+        from accounts.models import Token
+        u = User.objects.create(username="u", username_lower="u", account_type=User.AccountType.HUMAN)
+        raw, last_eight, token_hash = generate_secure_token()
+        Token.objects.create(user=u, token_hash=token_hash, last_eight=last_eight)
+        with TestClient(api) as client:
+            res = client.post(
+                "/api/v1/pr/create",
+                headers={"Authorization": f"Bearer {raw}"},
+                content=json.dumps({**self.body, "author": "someone-else"}),
+            )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(PullRequest.objects.get().author, u)
+        self.assertFalse(User.objects.filter(username="someone-else").exists())
+
+    def test_invalid_source_owner_rejected(self):
+        from accounts.helpers import generate_secure_token
+        from accounts.models import Token
+        u = User.objects.create(username="u", username_lower="u", account_type=User.AccountType.HUMAN)
+        raw, last_eight, token_hash = generate_secure_token()
+        Token.objects.create(user=u, token_hash=token_hash, last_eight=last_eight)
+        with TestClient(api) as client:
+            res = client.post(
+                "/api/v1/pr/create",
+                headers={"Authorization": f"Bearer {raw}"},
+                content=json.dumps({**self.body, "source_owner": "../../etc"}),
+            )
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(PullRequest.objects.count(), 0)
+
+
+class TestPRCreateWebView(TestCase):
+    def setUp(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from core.git_forge import ensure_git_repo
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        override = override_settings(GIT_FORGE_ROOT=Path(self.tmp.name))
+        override.enable()
+        self.addCleanup(override.disable)
+
+        self.org = Org.objects.create(name="distro")
+        self.proj = Project.objects.create(name="distro:main", org=self.org, branch_name="main", review_debounce_minutes=0)
+        self.parent = Package.objects.create(project=self.proj, name="mypkg")
+        self.user = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
+        self.home_org = self.user.implicit_personal_org
+        self.home = Project.objects.create(name="home:dev", org=self.home_org, branch_name="work", review_debounce_minutes=0)
+        self.fork = Package.objects.create(project=self.home, name="mypkg", forked_from=self.parent)
+
+        target = ensure_git_repo("distro", "mypkg", initial_branch="main")
+        source = ensure_git_repo("~dev", "mypkg", initial_branch="work")
+        work = Path(self.tmp.name) / "wc"
+        env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x", "PATH": os.environ["PATH"]}
+
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=work, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+        work.mkdir()
+        git("init", "-b", "main")
+        (work / "a").write_text("1\n")
+        git("add", "a")
+        git("commit", "-m", "base")
+        git("push", str(target), "main:main")
+        git("checkout", "-b", "work")
+        (work / "a").write_text("2\n")
+        git("commit", "-am", "change")
+        git("push", str(source), "work:work")
+        self.head = git("rev-parse", "work")
+        self.base = git("rev-parse", "main")
+
+    def url(self):
+        return "/packages/home:dev/mypkg/pull-requests/new/"
+
+    def post_data(self, **kw):
+        data = {
+            "target_project": "distro:main",
+            "target_package": "mypkg",
+            "title": "My change",
+            "source_owner": "~dev",
+            "source_repo": "mypkg",
+            "source_branch": "work",
+        }
+        data.update(kw)
+        return data
+
+    def test_anonymous_redirected_to_login(self):
+        res = self.client.get(self.url())
+        self.assertEqual(res.status_code, 302)
+        self.assertIn("/accounts/login/", res["Location"])
+        res = self.client.post(self.url(), self.post_data())
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(PullRequest.objects.count(), 0)
+
+    def test_fork_page_prefills_source_and_parent_target(self):
+        self.client.force_login(self.user)
+        res = self.client.get(self.url())
+        self.assertEqual(res.status_code, 200)
+        form = res.context["form"]
+        self.assertEqual(form.initial["target_project"], "distro:main")
+        self.assertEqual(form.initial["target_package"], "mypkg")
+        self.assertEqual(form.initial["source_owner"], "~dev")
+        self.assertEqual(form.initial["source_repo"], "mypkg")
+        self.assertEqual(form.initial["source_branch"], "work")
+
+    def test_non_fork_package_and_project_prefill_target_only(self):
+        self.client.force_login(self.user)
+        res = self.client.get("/packages/distro:main/mypkg/pull-requests/new/")
+        self.assertEqual(res.context["form"].initial, {"target_project": "distro:main", "target_package": "mypkg"})
+        res = self.client.get("/projects/distro:main/pull-requests/new/")
+        self.assertEqual(res.context["form"].initial, {"target_project": "distro:main"})
+
+    def test_post_creates_pr_as_request_user(self):
+        self.client.force_login(self.user)
+        res = self.client.post(self.url(), self.post_data(is_draft="on"))
+        pr = PullRequest.objects.get()
+        self.assertRedirects(res, pr.get_absolute_url(), fetch_redirect_response=False)
+        self.assertEqual(pr.author, self.user)
+        self.assertEqual(pr.package, self.parent)
+        rev = pr.revisions.get()
+        self.assertEqual((rev.head_sha, rev.base_sha), (self.head, self.base))
+        self.assertTrue(rev.is_draft)
+
+    def test_post_project_level_pr(self):
+        self.client.force_login(self.user)
+        res = self.client.post("/projects/distro:main/pull-requests/new/", self.post_data(target_package=""))
+        self.assertEqual(res.status_code, 302)
+        self.assertIsNone(PullRequest.objects.get().package)
+
+    def test_invalid_branch_rerenders_with_error(self):
+        self.client.force_login(self.user)
+        res = self.client.post(self.url(), self.post_data(source_branch="nope"))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "not found")
+        self.assertEqual(PullRequest.objects.count(), 0)
+
+    def test_branch_cannot_inject_git_option(self):
+        self.client.force_login(self.user)
+        res = self.client.post(self.url(), self.post_data(source_branch="--output=/tmp/x"))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(PullRequest.objects.count(), 0)
+
+    def test_traversal_in_source_rejected(self):
+        self.client.force_login(self.user)
+        res = self.client.post(self.url(), self.post_data(source_owner="../x"))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(PullRequest.objects.count(), 0)
+
+    def test_unknown_target_and_no_changes_rejected(self):
+        self.client.force_login(self.user)
+        res = self.client.post(self.url(), self.post_data(target_project="nope"))
+        self.assertContains(res, "does not exist")
+        res = self.client.post(self.url(), self.post_data(source_owner="distro", source_branch="main"))
+        self.assertContains(res, "no changes")
+        self.assertEqual(PullRequest.objects.count(), 0)
+
+    def test_list_pages_show_new_pr_button_only_in_entity_context(self):
+        res = self.client.get("/projects/distro:main/pull-requests/")
+        self.assertContains(res, "/projects/distro:main/pull-requests/new/")
+        res = self.client.get("/packages/home:dev/mypkg/pull-requests/")
+        self.assertContains(res, self.url())
+        res = self.client.get("/pull-requests/")
+        self.assertNotContains(res, "New Pull Request")
+
+
+class TestPRTabsAndDiffViews(TestCase):
+    def setUp(self):
+        import tempfile
+        import subprocess
+        from pathlib import Path
+        from django.test import override_settings
+
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.settings_override = override_settings(GIT_FORGE_ROOT=Path(self.tmpdir.name))
+        self.settings_override.enable()
+
+        self.org = Org.objects.create(name="distro")
+        self.user = User.objects.create(username="dev", username_lower="dev", account_type=User.AccountType.HUMAN)
+        self.user_org = self.user.implicit_personal_org
+        self.project = Project.objects.create(
+            name="distro:main", org=self.org, branch_name="main", workflow_type=Project.WorkflowType.DIRECT
+        )
+        self.package = Package.objects.create(project=self.project, name="mypkg")
+
+        # Create git repo and commits
+        from core.git_forge import get_repo_path, ensure_git_repo
+        self.target_repo = ensure_git_repo("distro", "mypkg", initial_branch="main")
+        self.source_repo = ensure_git_repo("~dev", "mypkg", initial_branch="feat")
+
+        # Seed target repo main branch
+        work_dir = Path(self.tmpdir.name) / "work"
+        subprocess.run(["git", "clone", str(self.target_repo), str(work_dir)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Tester"], cwd=str(work_dir), check=True)
+        subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=str(work_dir), check=True)
+        subprocess.run(["git", "checkout", "-B", "main"], cwd=str(work_dir), check=True, capture_output=True)
+
+        (work_dir / "foo.txt").write_text("initial line\n")
+        subprocess.run(["git", "add", "foo.txt"], cwd=str(work_dir), check=True)
+        subprocess.run(["git", "commit", "-m", "Initial commit"], cwd=str(work_dir), check=True, capture_output=True)
+        subprocess.run(["git", "push", "origin", "main"], cwd=str(work_dir), check=True, capture_output=True)
+        base_proc = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(work_dir), capture_output=True, text=True, check=True)
+        self.base_sha = base_proc.stdout.strip()
+
+        # In work_dir, checkout feat, add changes, and push to source repo
+        subprocess.run(["git", "remote", "add", "source", str(self.source_repo)], cwd=str(work_dir), check=True)
+        subprocess.run(["git", "checkout", "-B", "feat"], cwd=str(work_dir), check=True, capture_output=True)
+        (work_dir / "foo.txt").write_text("initial line\nsecond line\n")
+        (work_dir / "bar.spec").write_text("Name: bar\nVersion: 1.0\n")
+        subprocess.run(["git", "add", "foo.txt", "bar.spec"], cwd=str(work_dir), check=True)
+        subprocess.run(["git", "commit", "-m", "feat: Add bar.spec and update foo.txt"], cwd=str(work_dir), check=True, capture_output=True)
+        subprocess.run(["git", "push", "source", "feat"], cwd=str(work_dir), check=True, capture_output=True)
+        head_proc = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(work_dir), capture_output=True, text=True, check=True)
+        self.head_sha = head_proc.stdout.strip()
+        self.work_dir = work_dir
+
+        self.pr = PullRequest.objects.create(
+            project=self.project,
+            package=self.package,
+            number=1,
+            author=self.user,
+            title="Add bar.spec feature",
+            source_owner="~dev",
+            source_repo="mypkg",
+            source_branch="feat",
+        )
+        self.rev = PullRequestRevision.objects.create(
+            pull_request=self.pr,
+            revision_number=1,
+            head_sha=self.head_sha,
+            base_sha=self.base_sha,
+            fingerprint="fp1",
+            is_draft=False,
+        )
+
+    def tearDown(self):
+        self.settings_override.disable()
+        self.tmpdir.cleanup()
+
+    def test_pr_overview_tab(self):
+        client = Client()
+        res = client.get(self.pr.get_absolute_url())
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Add bar.spec feature")
+        self.assertContains(res, 'aria-label="Subnav"')
+        self.assertContains(res, "Overview")
+        self.assertContains(res, "Commits")
+        self.assertContains(res, "Files Changed")
+        self.assertContains(res, 'aria-current="page">')
+        self.assertContains(res, "Reviews")
+
+    def test_pr_commits_tab(self):
+        client = Client()
+        res = client.get(self.pr.commits_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "feat: Add bar.spec and update foo.txt")
+        self.assertContains(res, res.context["commits"][0]["author_name"])
+        self.assertContains(res, "&lt;&gt;")  # Browse code at commit button
+
+    def test_pr_files_changed_tab(self):
+        client = Client()
+        res = client.get(self.pr.files_changed_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "2 changed files")
+        self.assertContains(res, "bar.spec")
+        self.assertContains(res, "foo.txt")
+        self.assertContains(res, "second line")
+
+    def test_parse_git_diff_direct(self):
+        from core.git_utils import parse_git_diff
+        raw_diff = """diff --git a/new.txt b/new.txt
+new file mode 100644
+--- /dev/null
++++ b/new.txt
+@@ -0,0 +1,2 @@
++line 1
++line 2
+diff --git a/deleted.txt b/deleted.txt
+deleted file mode 100644
+--- a/deleted.txt
++++ /dev/null
+@@ -1,1 +0,0 @@
+-old line
+"""
+        diffs = parse_git_diff(raw_diff)
+        self.assertEqual(len(diffs), 2)
+        self.assertEqual(diffs[0]["path"], "new.txt")
+        self.assertEqual(diffs[0]["status"], "added")
+        self.assertEqual(diffs[0]["additions"], 2)
+        self.assertEqual(diffs[1]["path"], "deleted.txt")
+        self.assertEqual(diffs[1]["status"], "deleted")
+        self.assertEqual(diffs[1]["deletions"], 1)
+
+    def test_inline_comment_create_and_render(self):
+        from django.urls import reverse
+        client = Client()
+        client.force_login(self.user)
+        rev = self.pr.revisions.first()
+
+        # Post inline comment
+        res = client.post(
+            reverse("pr_inline_comment_add"),
+            {
+                "pr_id": self.pr.id,
+                "revision_id": rev.id,
+                "path": "foo.txt",
+                "line_number": 2,
+                "body": "Need tests for foo.txt changes",
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Need tests for foo.txt changes")
+        self.assertContains(res, "foo.txt:2")
+
+        # Verify ReviewThread created
+        from pull_requests.models import ReviewThread
+        thread = ReviewThread.objects.get(pull_request=self.pr, path="foo.txt", line_number=2)
+        self.assertEqual(thread.original_revision, rev)
+        self.assertEqual(thread.original_commit_sha, rev.head_sha)
+        self.assertFalse(thread.is_resolved)
+        self.assertEqual(thread.comments.count(), 1)
+        self.assertEqual(thread.comments.first().body, "Need tests for foo.txt changes")
+
+        # Verify rendered in files_changed view
+        res = client.get(self.pr.files_changed_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Need tests for foo.txt changes")
+        self.assertContains(res, "foo.txt:2")
+
+        # Resolve thread
+        res = client.post(reverse("pr_thread_resolve", kwargs={"thread_id": thread.id}))
+        self.assertEqual(res.status_code, 200)
+        thread.refresh_from_db()
+        self.assertTrue(thread.is_resolved)
+        self.assertEqual(thread.resolved_by, self.user)
+        self.assertIsNotNone(thread.resolved_at)
+
+        # Reopen thread
+        res = client.post(reverse("pr_thread_resolve", kwargs={"thread_id": thread.id}))
+        self.assertEqual(res.status_code, 200)
+        thread.refresh_from_db()
+        self.assertFalse(thread.is_resolved)
+        self.assertIsNone(thread.resolved_by)
+
+    def test_multi_revision_inline_comment_outdated(self):
+        client = Client()
+        client.force_login(self.user)
+        rev1 = self.pr.revisions.first()
+
+        # Comment on rev1
+        import subprocess
+        from pull_requests.models import ReviewThread, PullRequestRevision
+        from core.models import Comment
+        from django.contrib.contenttypes.models import ContentType
+
+        thread = ReviewThread.objects.create(
+            pull_request=self.pr,
+            original_revision=rev1,
+            original_commit_sha=rev1.head_sha,
+            path="foo.txt",
+            line_number=2,
+        )
+        Comment.objects.create(
+            content_type=ContentType.objects.get_for_model(ReviewThread),
+            object_id=str(thread.id),
+            author=self.user,
+            body="Rev 1 comment",
+            path="foo.txt",
+            line_number=2,
+        )
+
+        # Create rev2 by committing and pushing changes to foo.txt
+        (self.work_dir / "foo.txt").write_text("initial line\nupdated second line\nthird line\n")
+        subprocess.run(["git", "add", "foo.txt"], cwd=str(self.work_dir), check=True)
+        subprocess.run(["git", "commit", "-m", "update foo"], cwd=str(self.work_dir), check=True, capture_output=True)
+        subprocess.run(["git", "push", "source", "feat"], cwd=str(self.work_dir), check=True, capture_output=True)
+        rev2_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(self.work_dir), capture_output=True, text=True, check=True).stdout.strip()
+
+        rev2 = PullRequestRevision.objects.create(
+            pull_request=self.pr,
+            revision_number=2,
+            head_sha=rev2_head,
+            base_sha=self.base_sha,
+            fingerprint="rev2fingerprint",
+        )
+
+        # Viewing latest (rev2): foo.txt changed between rev1's head_sha and rev2's head_sha
+        res = client.get(self.pr.files_changed_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Outdated comment on Rev 1")
+        self.assertContains(res, "Rev 1 comment")
+
+        # Viewing rev1 explicitly via ?rev=1
+        res = client.get(f"{self.pr.files_changed_url}?rev=1")
+        self.assertEqual(res.status_code, 200)
+        self.assertNotContains(res, "Outdated comment on Rev 1")
+        self.assertContains(res, "Rev 1 comment")
+
+    def test_rpc_api_inline_comment_with_revision(self):
+        from django_bolt.testing import TestClient
+        from core.api import api
+        rev = self.pr.revisions.first()
+
+        payload = {
+            "target_type": "pull_request",
+            "target_id": self.pr.formatted_id,
+            "author": self.user.username,
+            "body": "API inline comment",
+            "path": "bar.spec",
+            "line_number": 1,
+            "revision_id": rev.id,
+        }
+        with TestClient(api) as client:
+            res = client.post(
+                "/api/v1/comment/add",
+                content=json.dumps(payload),
+            )
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertEqual(data["comment"]["path"], "bar.spec")
+            self.assertEqual(data["comment"]["line_number"], 1)
+            self.assertEqual(data["comment"]["revision_id"], rev.id)
+
+            # List comments
+            list_payload = {
+                "target_type": "pull_request",
+                "target_id": self.pr.formatted_id,
+            }
+            res = client.post(
+                "/api/v1/comment/list",
+                content=json.dumps(list_payload),
+            )
+            self.assertEqual(res.status_code, 200)
+            comments = res.json()["comments"]
+            inline_c = next((c for c in comments if c["path"] == "bar.spec"), None)
+            self.assertIsNotNone(inline_c)
+            self.assertEqual(inline_c["body"], "API inline comment")
+            self.assertEqual(inline_c["revision_id"], rev.id)
+
+
+

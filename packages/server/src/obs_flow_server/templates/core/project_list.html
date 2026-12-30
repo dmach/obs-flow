@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Projects - OBS Flow{% endblock %}
+
+{% block content %}
+<header>
+    <h1>Projects <data value="{{ total_count }}">{{ total_count }}</data></h1>
+</header>
+
+<details {% if base_query %}open{% endif %}>
+    <summary>Search &amp; Filters</summary>
+    <form method="GET" action="" data-clean-url="true">
+        {% include "partials/filter_fields.html" with fields=form.primary_fields %}
+
+        <footer>
+            <a href="?" role="button">Reset</a>
+            <button type="submit" data-variant="primary">Apply Filter</button>
+        </footer>
+    </form>
+</details>
+
+{% if page_obj %}
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">
+                    <a href="?sort={% if current_sort == 'name' %}-name{% else %}name{% endif %}{{ base_query }}">
+                        Name
+                        {% if current_sort == 'name' %}▲{% elif current_sort == '-name' %}▼{% endif %}
+                    </a>
+                </th>
+                <th scope="col">
+                    <a href="?sort={% if current_sort == 'org__name' %}-org__name{% else %}org__name{% endif %}{{ base_query }}">
+                        Organization
+                        {% if current_sort == 'org__name' %}▲{% elif current_sort == '-org__name' %}▼{% endif %}
+                    </a>
+                </th>
+                <th scope="col">
+                    <a href="?sort={% if current_sort == 'branch_name' %}-branch_name{% else %}branch_name{% endif %}{{ base_query }}">
+                        Branch
+                        {% if current_sort == 'branch_name' %}▲{% elif current_sort == '-branch_name' %}▼{% endif %}
+                    </a>
+                </th>
+                <th scope="col">
+                    <a href="?sort={% if current_sort == 'workflow_type' %}-workflow_type{% else %}workflow_type{% endif %}{{ base_query }}">
+                        Workflow Type
+                        {% if current_sort == 'workflow_type' %}▲{% elif current_sort == '-workflow_type' %}▼{% endif %}
+                    </a>
+                </th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for project in page_obj %}
+                <tr>
+                    <th scope="row" data-label="Name">
+                        <a href="{{ project.get_absolute_url }}">{{ project.name }}</a>
+                    </th>
+                    <td data-label="Organization">{% if project.org %}{{ project.org.name }}{% else %}<small>-</small>{% endif %}</td>
+                    <td data-label="Branch">{% if project.branch_name %}<code>{{ project.branch_name }}</code>{% else %}<small>-</small>{% endif %}</td>
+                    <td data-label="Workflow Type">
+                        <mark data-state="{% if project.workflow_type == 'staging' %}staging{% else %}open{% endif %}">
+                            {{ project.get_workflow_type_display }}
+                        </mark>
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% include "partials/pagination.html" %}
+{% else %}
+    {% include "partials/empty_state.html" with title="No projects found" reset=base_query %}
+{% endif %}
+{% endblock %}

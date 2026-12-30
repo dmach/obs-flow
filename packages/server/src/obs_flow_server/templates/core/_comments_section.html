@@ -1,0 +1,54 @@
+{% load static %}
+<section id="comments-section">
+    <h2>
+        <img class="icon" src="{% static 'vendor/octicons/comment-16.svg' %}" alt="" />
+        Discussion
+        <data value="{{ comments|length }}">{{ comments|length }}</data>
+    </h2>
+
+    <div>
+        {% for comment in comments %}
+            <article id="comment-{{ comment.id }}">
+                <header>
+                    <div>
+                        <img class="icon" src="{% static 'vendor/octicons/person-16.svg' %}" alt="" />
+                        <strong>{{ comment.author.username }}</strong>
+                        <small>commented on {{ comment.created_at|date:"Y-m-d H:i" }}</small>
+                    </div>
+                    {% if user.is_authenticated and user == comment.author or user.is_superuser %}
+                        <button type="button"
+                                title="Delete comment"
+                                aria-label="Delete comment"
+                                data-variant="danger"
+                                hx-post="{% url 'comment_delete' comment.id %}"
+                                hx-target="#comments-section"
+                                hx-swap="outerHTML"
+                                hx-confirm="Are you sure you want to delete this comment?">
+                            <img class="icon" src="{% static 'vendor/octicons/trash-16.svg' %}" alt="" />
+                        </button>
+                    {% endif %}
+                </header>
+                <p>{{ comment.body }}</p>
+            </article>
+        {% empty %}
+            {% include "partials/empty_state.html" with title="No comments yet" hint="Start the conversation!" %}
+        {% endfor %}
+    </div>
+
+    <article>
+        <header>
+            <strong>Leave a comment</strong>
+        </header>
+        <form hx-post="{% url 'comment_add' %}" hx-target="#comments-section" hx-swap="outerHTML">
+            {% csrf_token %}
+            <input type="hidden" name="content_type" value="{{ comment_target_type }}">
+            <input type="hidden" name="object_id" value="{{ comment_target_id }}">
+            <div>
+                <textarea name="body" placeholder="Write your comment here..." rows="4" required></textarea>
+            </div>
+            <footer>
+                <button type="submit" data-variant="primary">Comment</button>
+            </footer>
+        </form>
+    </article>
+</section>

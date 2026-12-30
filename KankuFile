@@ -1,0 +1,139 @@
+info:
+  summary: OBS-Flow integration and development VM
+  description: |+
+               # Create a VM and install all dependencies required to develop obs-flow
+               # Install, configure and bootstrap all the services required for obs-flow
+               #
+               # Enjoy YLWK!
+domain_name: obs-flow
+default_job: tasks
+login_user: root
+login_pass: kankudai
+
+jobs:
+ tasks:
+  -
+    use_module: Kanku::Handler::SetJobContext
+    options:
+      host_interface: eth0
+  -
+    use_module: Kanku::Handler::OBSCheck
+    options:
+      obsurl: https://api.opensuse.org/public
+      project: devel:kanku:images
+      package: openSUSE-Tumbleweed-JeOS:btrfs
+      repository: images_tumbleweed
+  -
+    use_module: Kanku::Handler::ImageDownload
+  -
+    use_module: Kanku::Handler::CreateDomain
+    options:
+      memory: 4G
+      vcpu: 2
+      use_9p: 1
+      #cache_9p: none
+      # Please be aware that enabling a pool my bind a KankuFile to specific
+      # libvirtd configuration.
+      # KankuFiles containing the pool parameter are not supposed to be commited
+      # into projects SCM's
+      # pool_name: default
+
+  -
+    use_module: Kanku::Handler::PrepareSSH
+  # Kanku::Handler::CopyProfile configuration in kanku-config.yml required
+  -
+    use_module: Kanku::Handler::CopyProfile
+  -
+    use_module: Kanku::Handler::ExecuteCommandViaSSH
+    options:
+      commands:
+        - zypper ar obs://home:enavarro_suse:python-django-bolt home:enavarro_suse:python-django-bolt
+        - zypper --gpg-auto-import-keys ref -s
+        - zypper -n install python313-uv python313-anyio python313-msgspec python313-PyJWT python313-asgiref python313-httpx python313-django-bolt  make nginx hostname git-core git-lfs
+        - |
+          set -e
+          set -x
+          BASEDIR=/tmp/kanku/packages/githooks
+          make -C $BASEDIR install
+          source $BASEDIR/tests/base.conf
+
+          rm -rf "$GIT_REPO_BASE_PATH"
+          mkdir -p "$GIT_REPO_BASE_PATH"
+
+          chown -R $GIT_BASE_REPO_USER:$GIT_BASE_REPO_GROUP $GIT_REPO_BASE_PATH
+
+          # Setup system configuration directory and link pattern file
+          CONFDIR=/etc/obs-flow/githooks
+          mkdir -p "$CONFDIR"
+          ln -sf "$BASEDIR/pre-receive.patterns" \
+            "$CONFDIR/pre-receive.patterns"
+
+          git config --system core.hooksPath $BASEDIR/src/
+          git config --system init.defaultBranch $GIT_DEFAULT_BRANCH
+
+          HN=$(hostname -f)
+          cat <<EOF > /etc/nginx/vhosts.d/obs-flow.conf
+          server {
+            listen 80;
+            server_name $HN;
+
+            location / {
+                proxy_pass http://localhost:8000;
+                proxy_http_version 1.1;
+
+                # Forward original client details to the backend
+                proxy_set_header Host \$host;
+                proxy_set_header X-Real-IP \$remote_addr;
+                proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto \$scheme;
+
+                # Support WebSockets (optional, safe to keep)
+                proxy_set_header Upgrade \$http_upgrade;
+                proxy_set_header Connection "upgrade";
+                proxy_cache_bypass \$http_upgrade;
+            }
+          }
+          EOF
+          exit 0
+        - systemctl enable --now nginx
+        
+  -
+    use_module: Kanku::Handler::ExecuteCommandViaSSH
+    options:
+      username: kanku
+      commands:
+        - |
+          set -e
+          set -x
+          BASEDIR=/tmp/kanku/packages/githooks
+          HN=$(hostname -f)
+          cp /tmp/kanku/packages/server/src/obs_flow_server/obs_flow_server/settings.py /tmp/kanku/packages/server/src/obs_flow_server/obs_flow_server/local_settings.py
+          perl -p -i -e "s/ALLOWED_HOSTS = \[\]/ALLOWED_HOSTS = [\"$HN\"]/" /tmp/kanku/packages/server/src/obs_flow_server/obs_flow_server/local_settings.py
+          cd /tmp/kanku
+          rm -f packages/server/src/obs_flow_server/db.sqlite3
+          find packages/server/src/obs_flow_server/*/migrations -type f -name "*.py" ! -name "__init__.py" -delete
+          export PYTHONPATH=/tmp/kanku/packages/common/src/:$PYTHONPATH 
+          python3 packages/server/src/obs_flow_server/manage.py makemigrations                              
+          python3 packages/server/src/obs_flow_server/manage.py migrate                                     
+          python3 packages/server/src/obs_flow_server/manage.py loaddata packages/server/src/obs_flow_server/core/fixtures/opensuse_data.json  
+          test -d logs || mkdir logs
+          nohup python3 packages/server/src/obs_flow_server/manage.py runbolt --dev --settings obs_flow_server.local_settings > logs/bolt.log 2>&1 &
+          test -d /tmp/kanku/logs || mkdir /tmp/kanku/logs
+          make -C $BASEDIR test_full 2>&1 > /tmp/kanku/logs/githooks_make-test_full.log
+          exit 0
+
+job_groups:
+  all:
+    - tasks
+
+notifiers:
+  tasks:
+    -
+      use_module: Kanku::Notifier::Console
+      options:
+        template: |+
+          [% USE Filter::ANSIColor 'color' %]
+          ****
+          **** Please visit http://obs-flow.kanku.site
+          ****
+      states: succeed

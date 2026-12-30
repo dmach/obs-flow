@@ -25,16 +25,16 @@
                 <table>
                     <thead>
                         <tr>
-                            <th>ID</th>
-                            <th>Title</th>
-                            <th>Reviews</th>
-                            <th>State</th>
+                            <th scope="col">ID</th>
+                            <th scope="col">Title</th>
+                            <th scope="col">Reviews</th>
+                            <th scope="col">State</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for item in pull_requests_data %}
                             <tr>
-                                <th scope="row" data-label="ID"><a href="{% url 'pr_detail' item.pr.id %}">{{ item.pr.target.owner }}/{{ item.pr.target.repo }}#{{ item.pr.number }}</a></th>
+                                <th scope="row" data-label="ID"><a href="{{ item.pr.get_absolute_url }}">{{ item.pr.formatted_id }}</a></th>
                                 <td data-label="Title">{{ item.pr.title }}</td>
                                 <td data-label="Reviews"><data value="{{ item.accepted_reviews }}">{{ item.accepted_reviews }}/{{ item.total_reviews }}</data></td>
                                 <td data-label="State"><mark data-state="{{ item.pr.state }}">{{ item.pr.get_state_display }}</mark></td>
@@ -43,7 +43,7 @@
                     </tbody>
                 </table>
             {% else %}
-                <article data-empty><p>No pull requests included in this batch.</p></article>
+                {% include "partials/empty_state.html" with title="No pull requests found" hint="No pull requests are included in this batch." %}
             {% endif %}
         </section>
 
@@ -58,10 +58,10 @@
                 <table>
                     <thead>
                         <tr>
-                            <th>Rev</th>
-                            <th>Fingerprint</th>
-                            <th>State</th>
-                            <th>Created At</th>
+                            <th scope="col">Rev</th>
+                            <th scope="col">Fingerprint</th>
+                            <th scope="col">State</th>
+                            <th scope="col">Created At</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -76,9 +76,11 @@
                     </tbody>
                 </table>
             {% else %}
-                <article data-empty><p>No revisions found.</p></article>
+                {% include "partials/empty_state.html" with title="No revisions found" %}
             {% endif %}
         </section>
+
+        {% include "core/_comments_section.html" with comment_target=batch comment_target_type="staging_batch" comment_target_id=batch.id comments=comments %}
     </div>
 
     <aside>
@@ -87,7 +89,7 @@
             <form hx-post="{% url 'staging_ui_modal_check_merge' %}" hx-target="#modal-container">
                 {% csrf_token %}
                 <input type="hidden" name="selected_batches" value="{{ batch.id }}">
-                <button type="submit" data-variant="primary" style="width: 100%;">Merge Staging Batch</button>
+                <button type="submit" data-variant="primary">Merge Staging Batch</button>
             </form>
         </section>
         {% endif %}

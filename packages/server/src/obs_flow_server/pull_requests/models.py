@@ -1,17 +1,25 @@
+from core.models import Issue, Project
+from django.conf import settings
+from django.contrib.contenttypes.fields import GenericRelation
 from django.db import models
 from django.db.models import Q
-from django.conf import settings
-
-from obs_flow_common.pull_requests import pull_request_build_text_id, pull_request_parse_text_id
-
-from core.models import GitMapping, Issue, Project
+from django.urls import reverse
+from obs_flow_common.pull_requests import (
+    pull_request_build_text_id,
+    pull_request_parse_text_id,
+)
 from reviews.models import BaseReview
 
 
 class PullRequestManager(models.Manager):
     def get_by_text_id(self, text_id: str) -> "PullRequest":
         owner, repo, number = pull_request_parse_text_id(text_id)
-        return self.get(target__owner=owner, target__repo=repo, number=number)
+        qs = self.filter(project__org__name=owner, number=number)
+        if repo == "_project":
+            qs = qs.filter(package__isnull=True)
+        else:
+            qs = qs.filter(package__name=repo)
+        return qs.get()
 
 
 class PullRequest(models.Model):
@@ -22,7 +30,8 @@ class PullRequest(models.Model):
         CLOSED = "closed", "Closed"
         MERGED = "merged", "Merged"
 
-    target = models.ForeignKey(GitMapping, on_delete=models.CASCADE, related_name="pull_requests")
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="pull_requests")
+    package = models.ForeignKey("core.Package", on_delete=models.CASCADE, related_name="pull_requests", null=True, blank=True)
     number = models.IntegerField()
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pull_requests")
     state = models.CharField(max_length=10, choices=State.choices, default=State.OPEN)
@@ -32,8 +41,20 @@ class PullRequest(models.Model):
     source_repo = models.CharField(max_length=255)
     source_branch = models.CharField(max_length=255)
 
+    comments = GenericRelation("core.Comment", related_query_name="pull_request")
+
     class Meta:
-        unique_together = ("target", "number")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "package", "number"],
+                name="unique_pull_request_project_package_number",
+            ),
+            models.UniqueConstraint(
+                fields=["project", "number"],
+                condition=Q(package__isnull=True),
+                name="unique_pull_request_project_number_null_package",
+            ),
+        ]
 
     @property
     def latest_revision(self) -> "PullRequestRevision | None":
@@ -41,7 +62,7 @@ class PullRequest(models.Model):
 
     @property
     def text_id(self) -> str:
-        return pull_request_build_text_id(self.target.owner, self.target.repo, self.number)
+        return pull_request_build_text_id(self.target_owner, self.target_repo, self.number)
 
     @property
     def is_draft(self) -> bool:
@@ -49,11 +70,52 @@ class PullRequest(models.Model):
         return latest.is_draft if latest else False
 
     @property
+    def target(self):
+        return None
+
+    @property
     def target_project(self) -> Project:
-        return self.target.target_project
+        return self.project
+
+    @property
+    def target_package(self):
+        return self.package
+
+    @property
+    def target_owner(self) -> str:
+        return self.project.org.name if self.project and self.project.org else ""
+
+    @property
+    def target_repo(self) -> str:
+        return self.package.name if self.package else "_project"
+
+    @property
+    def target_branch(self) -> str:
+        return self.project.branch_name if self.project else ""
+
+    def url_for(self, route: str = "pr_detail") -> str:
+        kwargs = {"project_name": self.project.name, "number": self.number}
+        if self.package_id is not None:
+            kwargs["package_name"] = self.package.name
+        return reverse(route, kwargs=kwargs)
+
+    def get_absolute_url(self) -> str:
+        return self.url_for("pr_detail")
+
+    @property
+    def commits_url(self) -> str:
+        return self.url_for("pr_commits")
+
+    @property
+    def files_changed_url(self) -> str:
+        return self.url_for("pr_files_changed")
+
+    @property
+    def formatted_id(self) -> str:
+        return f"{self.target_owner}/{self.target_repo}#{self.number}"
 
     def __str__(self):
-        return f"PR #{self.number} ({self.state}) on {self.target}"
+        return f"{self.formatted_id} ({self.state}) - {self.title}"
 
 
 class PullRequestRevision(models.Model):
@@ -129,3 +191,30 @@ class PullRequestReview(BaseReview):
     def __str__(self):
         reviewer = self.reviewer_user or self.reviewer_group or self.dynamic_role
         return f"Review for {self.revision}: {reviewer} ({self.state})"
+
+
+class ReviewThread(models.Model):
+    pull_request = models.ForeignKey(PullRequest, on_delete=models.CASCADE, related_name="review_threads")
+    original_revision = models.ForeignKey(PullRequestRevision, on_delete=models.CASCADE, related_name="review_threads")
+    original_commit_sha = models.CharField(max_length=64)
+    path = models.CharField(max_length=1024)
+    line_number = models.IntegerField()
+    is_resolved = models.BooleanField(default=False)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="resolved_threads",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    comments = GenericRelation("core.Comment", related_query_name="review_thread")
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"Thread on {self.pull_request} ({self.path}:{self.line_number})"
+

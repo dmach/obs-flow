@@ -7,6 +7,7 @@ __pycache__/
 *.so
 
 # Distribution / packaging
+git_repos/
 .Python
 build/
 develop-eggs/
@@ -60,6 +61,8 @@ cover/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+**/migrations/*.py
+!**/migrations/__init__.py
 
 # Flask stuff:
 instance/
@@ -216,3 +219,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# VIM swap files
+.*.sw?

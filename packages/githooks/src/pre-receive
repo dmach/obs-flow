@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Pre-receive hook executable delegating to OflowGit."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+# Ensure local oflow_git package can be resolved when executed from source tree
+SRC_DIR = Path(__file__).resolve().parent
+if (SRC_DIR / "oflow_git").is_dir() and str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from oflow_git import OflowGit
+
+
+def main() -> None:
+    """Execute pre-receive validation and exit with resulting status code."""
+    evaluator = OflowGit()
+    sys.exit(evaluator.check_push())
+
+
+if __name__ == "__main__":
+    main()
