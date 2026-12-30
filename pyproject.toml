@@ -10,6 +10,7 @@ members = [
     "packages/client",
     "packages/cli",
     "packages/server",
+    "packages/git-ssh",
 ]
 
 [dependency-groups]
@@ -24,4 +25,5 @@ pythonpath = [
     "packages/client/src",
     "packages/common/src",
     "packages/server/src",
+    "packages/git-ssh/src",
 ]
